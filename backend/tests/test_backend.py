@@ -715,6 +715,90 @@ def test_ig_single_image_embed_markup_fallback(tmp_path):
     assert parse("<html><body>reel page</body></html>") is None
 
 
+def test_ig_main_page_inline_media(tmp_path):
+    """Regression for reels Instagram only serves on the main post page.
+
+    For some reels the oembed/mobile api answers 403 and the embed page answers
+    200 with `contextJSON: null`, so every structured stage came back empty
+    even though the logged-out web client plays the clip. The main page ships
+    the media inline as `xig_polaris_media` inside an `application/json`
+    script block — but only when requested with a full desktop-browser header
+    set; a bare request gets the generic error page instead.
+
+    Runs offline against the real inline script block captured from the
+    affected reel, and against synthetic gated/ungated payloads.
+    """
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+
+    here = Path(__file__).parent
+    helper = here.parent / "ig_main_parse.mjs"
+
+    def parse(html: str) -> dict | None:
+        f = tmp_path / "main.html"
+        f.write_text(html)
+        out = subprocess.run(
+            ["node", str(helper), str(f)],
+            capture_output=True, text=True, timeout=60,
+            # cobalt/api owns the package.json that scopes the vendored ESM
+            # tree; backend/ has none, and node refuses to resolve it without
+            # a package root.
+            cwd=here.parent / "cobalt" / "api",
+        )
+        assert out.returncode == 0, out.stderr
+        return json.loads(out.stdout)
+
+    fixture = here / "fixtures" / "instagram_main_inline_reel.html"
+    if not fixture.exists():
+        pytest.skip("instagram main-page fixture not present")
+
+    # 1. the real reel that used to return fetch.empty
+    node = parse(fixture.read_text())
+    assert node is not None, "main-page inline payload must yield a media node"
+    assert node["__typename"] == "XIGPolarisVideoMedia"
+    assert node["code"] == "DHvcyq-t0RY"
+    assert node["pk"] == "3598221254717817944"
+    assert node["user"]["username"] == "th_ckc"
+    assert "Cubarsí" in node["caption"]["text"]
+    assert len(node["video_versions"]) >= 1
+    assert node["video_versions"][0]["url"].startswith("https://")
+    assert node["image_versions2"]["candidates"][0]["url"].startswith("https://")
+
+    # 2. media can also sit directly on `xig_polaris_media` (no gate wrapper)
+    direct = {
+        "__typename": "XIGPolarisImageMedia",
+        "code": "Direct123",
+        "image_versions2": {"candidates": [{"url": "https://example.com/a.jpg"}]},
+    }
+    block = json.dumps({"require": [{"xig_polaris_media": direct}]})
+    html = f'<script type="application/json" data-sjs>{block}</script>'
+    direct_node = parse(html)
+    assert direct_node is not None
+    assert direct_node["code"] == "Direct123"
+
+    # 3. a gated post exposes no file: the wrapper is null, only the ruling
+    gated = {
+        "xig_polaris_media": {
+            "__typename": "XIGPolarisVideoMedia",
+            "code": "Gated123",
+            "if_not_gated_logged_out": None,
+            "gating_ruling": "age",
+        }
+    }
+    gated_html = (
+        f'<script type="application/json" data-sjs>{json.dumps(gated)}</script>'
+    )
+    assert parse(gated_html) is None
+
+    # 4. Instagram's generic error page has no inline payload at all
+    assert parse("<html><body>PolarisErrorRoot</body></html>") is None
+
+
 @pytest.mark.live
 def test_live_instagram_extraction():
     """Only runs when an IG session cookie is configured."""

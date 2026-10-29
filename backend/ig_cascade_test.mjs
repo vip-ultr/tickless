@@ -15,28 +15,34 @@
 //   2. every stage withholds the video                    -> must NOT be a photo
 //   3. control: embed stage has the video (regression)     -> still the mp4
 //
-// Usage: node ig_cascade_test.mjs <embed_fixture_path>
+// Usage: node ig_cascade_test.mjs <embed_fixture_path> [main_page_fixture_path]
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = process.argv[2];
+const mainFixturePath = process.argv[3];
 if (!fixturePath) {
-    console.error("usage: node ig_cascade_test.mjs <embed_fixture>");
+    console.error("usage: node ig_cascade_test.mjs <embed_fixture> [main_page_fixture]");
     process.exit(2);
 }
 
 const embedHtml = readFileSync(fixturePath, "utf8");
+const mainHtml = mainFixturePath ? readFileSync(mainFixturePath, "utf8") : "";
 
 // The video Instagram withholds from the embed page for this post. Stands in
 // for what the graphql stage returns when it still has the file.
 const WITHHELD_VIDEO_URL =
     "https://scontent-los4-1.cdninstagram.com/o1/v/t2/f2/m86/AQMU-test-withheld-video.mp4";
 
-const { default: instagram } = await import(
+const { default: instagram, parseInlinePolarisMedia } = await import(
     pathToFileURL(join(here, "cobalt/api/src/processing/services/instagram.js")).href
 );
+
+const inlineMedia = parseInlinePolarisMedia(mainHtml);
+const INLINE_VIDEO_URL = inlineMedia?.video_versions?.[0]?.url;
+let lastMainPageHeaders = null;
 
 // createStream() builds its tunnel link from env.apiURL; without it any picker
 // path throws ERR_INVALID_URL. Production sets API_URL (see render.yaml), and
@@ -70,8 +76,10 @@ function graphqlPayload(withVideo) {
  * @param {object} opts
  * @param {boolean} opts.graphqlHasVideo - does the graphql stage carry video_url?
  * @param {boolean} opts.embedHasVideo   - does the embed stage carry video_url?
+ * @param {boolean} [opts.mainHasMedia]  - does the main post page carry the
+ *                                         inline xig_polaris_media payload?
  */
-function run({ graphqlHasVideo, embedHasVideo }) {
+function run({ graphqlHasVideo, embedHasVideo, mainHasMedia = false }) {
     const calls = [];
     const gql = graphqlPayload(graphqlHasVideo);
 
@@ -104,6 +112,11 @@ function run({ graphqlHasVideo, embedHasVideo }) {
         // embed page
         if (u.includes("/embed/captioned/")) {
             return new Response(embed, { status: 200 });
+        }
+        // main post page with the inline xig_polaris_media payload
+        if (mainHasMedia && u === `https://www.instagram.com/p/${SHORTCODE}/`) {
+            lastMainPageHeaders = init?.headers || {};
+            return new Response(mainHtml, { status: 200 });
         }
         // graphql
         if (u.includes("/graphql/query")) {
@@ -146,6 +159,28 @@ console.log("\n[3] control: embed stage has the video -> still the mp4");
     check("returns urls", !!r?.urls, JSON.stringify(Object.keys(r || {})));
     check("is not a photo", !r?.isPhoto);
     check("filename ends .mp4", r?.filename?.endsWith(".mp4"), r?.filename);
+}
+
+console.log("\n[4] embed withholds video, main page inline payload has it -> must be the mp4");
+{
+    if (!INLINE_VIDEO_URL) {
+        console.log("  SKIP  no main-page fixture supplied");
+    } else {
+        const r = await run({ graphqlHasVideo: false, embedHasVideo: false, mainHasMedia: true });
+        check("returns urls", !!r?.urls, JSON.stringify(Object.keys(r || {})));
+        check("is not a photo", !r?.isPhoto);
+        check("filename ends .mp4", r?.filename?.endsWith(".mp4"), r?.filename);
+        check("is the inline video", r?.urls === INLINE_VIDEO_URL, r?.urls);
+        check("not the poster .jpg", !String(r?.urls || "").includes("_n.jpg"));
+        check(
+            "uses desktop navigation headers",
+            lastMainPageHeaders?.["Sec-Fetch-Mode"] === "navigate"
+                && lastMainPageHeaders?.["Sec-Fetch-Site"] === "none"
+                && !!lastMainPageHeaders?.["Accept-Language"]
+                && !!lastMainPageHeaders?.["User-Agent"],
+            JSON.stringify(lastMainPageHeaders || {})
+        );
+    }
 }
 
 console.log("");

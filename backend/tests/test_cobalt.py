@@ -272,6 +272,7 @@ def test_ig_copyright_blocked_reel_is_not_served_as_a_photo(tmp_path):
     fixture = here / "fixtures" / "instagram_embed_reel_copyright_blocked.html"
     if not fixture.exists():
         pytest.skip("instagram embed fixture not present")
+    main_fixture = here / "fixtures" / "instagram_main_inline_reel.html"
 
     # The harness imports the vendored cobalt ESM tree, which needs its deps
     # installed. CI's backend job installs only Python requirements (the
@@ -282,7 +283,8 @@ def test_ig_copyright_blocked_reel_is_not_served_as_a_photo(tmp_path):
         pytest.skip("cobalt node_modules not installed (run pnpm install)")
 
     out = subprocess.run(
-        ["node", str(helper), str(fixture)],
+        ["node", str(helper), str(fixture)]
+        + ([str(main_fixture)] if main_fixture.exists() else []),
         capture_output=True, text=True, timeout=120,
         # cobalt/api owns the package.json that scopes the vendored ESM tree;
         # backend/ has none, and node refuses to resolve it without one.

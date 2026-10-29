@@ -47,11 +47,12 @@ def _pot_binary_present() -> bool:
 # This is what lets us defeat the bot wall from a datacenter IP without cookies.
 YOUTUBE_USE_POT = _POT_PLUGIN and _pot_binary_present() and YOUTUBE_POT_ENABLED
 
-# Instagram requires an authenticated session since mid-2026 (yt-dlp issue
-# 17074): anonymous requests get "empty media response" even for public
-# reels. Operators can set IG_SESSIONID (the sessionid cookie value from a
-# logged-in browser) to enable Instagram support. Without it, IG links fail
-# with a clean user-facing error.
+# yt-dlp's Instagram extractor often needs an authenticated session (issue
+# 17074): anonymous requests can get "empty media response" even for public
+# reels. This is only the FALLBACK path now — Cobalt handles Instagram first
+# and its anonymous cascade covers normally public posts. Operators may still
+# set IG_SESSIONID (the sessionid cookie value from a logged-in browser) to
+# help yt-dlp when Cobalt cannot fetch a rate-limited post.
 IG_SESSIONID = os.getenv("IG_SESSIONID", "").strip()
 # Browsers show the cookie URL-encoded (%3A for ':'); the jar needs it raw.
 if "%" in IG_SESSIONID:

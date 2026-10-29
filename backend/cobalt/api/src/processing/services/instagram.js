@@ -40,6 +40,37 @@ const embedHeaders = {
     "User-Agent": genericUserAgent,
 }
 
+// A full desktop-browser navigation header set. Instagram decides whether to
+// render the real post or its generic error page based on this: with a bare
+// request (or genericUserAgent alone) /p/<id>/ answers with
+// `PolarisErrorRoot` and no media, while the same URL with these headers
+// ships the post inline. Notably this is the ONLY anonymous path that works
+// for reels Instagram withholds from the embed page and mobile api.
+//
+// Do not add `Accept-Encoding`: undici negotiates what the running Node can
+// decompress, and older Node releases (the sidecar supports >=18.17) do not
+// understand zstd.
+// Keep client hints consistent with the configured browser UA. Instagram has
+// served the real post with a mismatched major version too, but there is no
+// reason to invite the check.
+const browserMajor = genericUserAgent.match(/Chrome\/(\d+)/)?.[1] || "138";
+
+const mainPageHeaders = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "max-age=0",
+    "Priority": "u=0, i",
+    "Sec-Ch-Ua": `"Chromium";v="${browserMajor}", "Not:A-Brand";v="24"`,
+    "Sec-Ch-Ua-Mobile": "?0",
+    "Sec-Ch-Ua-Platform": '"Windows"',
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Upgrade-Insecure-Requests": "1",
+    "User-Agent": genericUserAgent,
+}
+
 const cachedDtsg = {
     value: '',
     expiry: 0
@@ -135,6 +166,65 @@ export function parseEmbedMarkup(html, id) {
             edges: caption ? [{ node: { text: caption } }] : []
         }
     };
+}
+
+function findByKey(value, key) {
+    if (!value || typeof value !== "object") return;
+
+    if (Array.isArray(value)) {
+        for (const child of value) {
+            const found = findByKey(child, key);
+            if (found) return found;
+        }
+        return;
+    }
+
+    if (key in value) return value[key];
+
+    for (const child of Object.values(value)) {
+        const found = findByKey(child, key);
+        if (found) return found;
+    }
+}
+
+/*
+** Some posts are served to logged-out users ONLY on the main post page.
+**
+** Instagram withholds such reels from the oembed/mobile api (403) and from
+** the embed page (200, but `contextJSON: null`), then answers /p/<id>/ with a
+** full inline Relay payload. It lives in a `<script type="application/json"
+** data-sjs>` block as `xig_polaris_media`, usually wrapped in
+** `if_not_gated_logged_out` (the outer node only carries gating metadata).
+**
+** Returns the media node in the same shape `extractNewPost()` already
+** consumes (`video_versions` / `image_versions2` / `carousel_media`), or
+** undefined when the page is the generic error page or the post is gated.
+*/
+// exported for the offline regression test in backend/tests/test_backend.py
+export function parseInlinePolarisMedia(html) {
+    if (!html?.includes("xig_polaris_media")) return;
+
+    for (const match of html.matchAll(/<script\b[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)) {
+        const raw = match[1];
+        if (!raw.includes("xig_polaris_media")) continue;
+
+        let data;
+        try {
+            data = JSON.parse(raw);
+        } catch {
+            continue;
+        }
+
+        const found = findByKey(data, "xig_polaris_media");
+        if (!found) continue;
+
+        // Gated posts keep the media behind `if_not_gated_logged_out`; when
+        // it is null the payload only knows the gating ruling, not the file.
+        const media = found.if_not_gated_logged_out || found;
+        if (media?.video_versions?.length || media?.image_versions2?.candidates?.length) {
+            return media;
+        }
+    }
 }
 
 export default function instagram(obj) {
@@ -248,6 +338,21 @@ export default function instagram(obj) {
             // (and skip the graphql stage) the way a bare throw would.
             return false;
         }
+    }
+
+    // Main post page, requested exactly like a logged-out desktop browser.
+    // This is the only stage that still carries the file for reels the embed
+    // page and mobile api withhold; see parseInlinePolarisMedia().
+    async function requestMainPage(id, cookie) {
+        const html = await fetch(`https://www.instagram.com/p/${id}/`, {
+            headers: {
+                ...mainPageHeaders,
+                cookie
+            },
+            dispatcher
+        }).then(r => r.text()).catch(() => "");
+
+        return parseInlinePolarisMedia(html);
     }
 
     async function getGQLParams(id, cookie) {
@@ -406,15 +511,19 @@ export default function instagram(obj) {
             || [];
         const caption = captionEdges.length
             ? (captionEdges[0]?.node?.text || "")
-            : "";
+            : (typeof node?.caption === "string"
+                ? node.caption
+                : node?.caption?.text || "");
         const author = (node?.owner?.username
             || node?.owner?.reel_owner?.username
+            || node?.user?.username
             || "") || "";
         // Cover must be the PUBLIC display_url (a *.fna.fbcdn.net URL the user's
         // browser can load directly), NOT the proxied loopback thumb which only
         // resolves inside this container.
         const thumbnail = node?.display_url
             || node?.thumbnail_src
+            || node?.display_uri
             || node?.image_versions2?.candidates?.[0]?.url
             || "";
         return { title: caption, author, thumbnail };
@@ -661,6 +770,12 @@ export default function instagram(obj) {
             // html embed (no cookie, cookie)
             if (!result) result = await tryStage(() => requestHTML(id));
             if (!result && cookie) result = await tryStage(() => requestHTML(id, cookie));
+
+            // inline post payload on the main page (no cookie, cookie).
+            // Runs after the embed page so the normal path keeps using it;
+            // this catches reels the embed page answers without a file.
+            if (!result) result = await tryStage(() => requestMainPage(id));
+            if (!result && cookie) result = await tryStage(() => requestMainPage(id, cookie));
 
             // web app graphql api (no cookie, cookie)
             if (!result) result = await tryStage(() => requestGQL(id));
