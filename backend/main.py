@@ -68,7 +68,7 @@ ERROR_MESSAGES = {
     # Photo posts are now served via Cobalt (TikTok /photo/ and Instagram
     # carousels), so this only fires if that fallback itself found nothing.
     "slideshow": "We could not find any photos or video at that link.",
-    "no_media": "Instagram is rate-limiting downloads from this server's IP right now, which affects photo posts. Reels usually still work. This is a known Instagram limitation for self-hosted instances (the official cobalt.tools works because it uses proxies). It may clear up on its own, or a proxy/different IP is the real fix.",
+    "no_media": "We could not find a downloadable file at that link. It may be private, removed, region-locked, age-restricted, or withheld by Instagram. If this is a reel that works in the official app, try again later or use a different link.",
     "extract_failed": "Something went wrong on our side. Give it another try in a moment.",
     "extractor_down": "Our Instagram service is temporarily unavailable. Try again in a few minutes.",
     "extractor_waking": "Our Instagram service is starting up. Give it about 30 seconds and try again.",

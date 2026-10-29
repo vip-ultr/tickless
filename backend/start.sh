@@ -49,11 +49,23 @@ if [ -n "$COBALT_HTTP_PROXY" ] || [ -n "$COBALT_HTTPS_PROXY" ]; then
 else
     echo "[start] Cobalt outbound proxy DISABLED (direct connection; IG may rate-limit)"
 fi
+
+# If IG_SESSIONID is provided, write a Cobalt cookie file so Instagram
+# extraction can use an authenticated session (helps with rate-limited /
+# withheld reels that fail anonymously).
+COBALT_COOKIE_PATH=""
+if [ -n "$IG_SESSIONID" ]; then
+    COBALT_COOKIE_PATH="/tmp/cobalt-cookies.json"
+    printf '{"instagram":["sessionid=%s"]}\n' "$IG_SESSIONID" > "$COBALT_COOKIE_PATH"
+    echo "[start] IG_SESSIONID detected; Cobalt cookie file written to $COBALT_COOKIE_PATH"
+fi
+
 API_URL="${API_URL:-http://127.0.0.1:9000/}" \
 PORT="${COBALT_PORT:-9000}" \
 HTTP_PROXY="$COBALT_HTTP_PROXY" \
 HTTPS_PROXY="$COBALT_HTTPS_PROXY" \
 NO_PROXY="127.0.0.1,localhost" \
+${COBALT_COOKIE_PATH:+COOKIE_PATH="$COBALT_COOKIE_PATH"} \
     node src/cobalt 2>&1 | sed 's/^/[cobalt] /' &
 COBALT_PID=$!
 
