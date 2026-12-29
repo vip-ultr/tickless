@@ -21,12 +21,13 @@ export default function PrivacyPage() {
 
       <h2 className="mt-6 text-base font-semibold tx">Visit analytics</h2>
       <p>
-        We measure traffic with cookieless, aggregated analytics. On each visit we
-        compute a salted hash of your IP address using SHA-256 with a salt that rotates
-        every UTC day. We never store raw IP addresses. Because the salt changes daily,
-        a visitor can only be linked to activity within a single day, so records cannot
-        be joined across days. This gives us unique-visitor counts without identifying
-        anyone.
+        We measure traffic with cookieless, aggregated analytics. On each page view
+        (a page load or an in-app navigation) we compute a salted hash of your IP
+        address using SHA-256 with a salt that rotates every UTC day. We never
+        store raw IP addresses. Because the salt changes daily, a visitor can only
+        be linked to activity within a single day, so records cannot be joined
+        across days. This gives us page-view and unique-visitor counts without
+        identifying anyone.
       </p>
 
       <h2 className="mt-6 text-base font-semibold tx">Download counts</h2>

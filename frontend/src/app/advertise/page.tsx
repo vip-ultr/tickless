@@ -145,7 +145,7 @@ export default function AdvertisePage() {
 
         <Section title="Who you would be reaching">
           <p className="max-w-2xl text-sm leading-relaxed tx-muted">
-            Tickless is a free TikTok and Instagram downloader. Visitors arrive with a
+            Tickless is a free TikTok, Instagram and YouTube downloader. Visitors arrive with a
             link already copied and a task to finish: creators republishing their own
             videos, editors pulling reference clips, social teams saving posts before
             they disappear. They are here to get a file, not to browse, which is why

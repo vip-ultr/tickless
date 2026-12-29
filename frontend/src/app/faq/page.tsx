@@ -4,7 +4,7 @@ import { Footer } from "@/components/Footer";
 
 export const metadata: Metadata = {
   title: "FAQ - Tickless",
-  description: "Questions about Tickless, answered. Free TikTok and Instagram downloads without the watermark.",
+  description: "Questions about Tickless, answered. Free TikTok, Instagram and YouTube downloads without the watermark.",
 };
 
 const FAQS = [
@@ -18,15 +18,19 @@ const FAQS = [
   },
   {
     q: "How does the no-watermark part work?",
-    a: "TikTok stores a clean version of every video on its own servers, which is the copy its app plays. Tickless fetches that clean version for you. Nothing is edited or re-recorded, so quality stays intact.",
+    a: "TikTok, Instagram and YouTube store a clean version of the video on their own servers, which is the copy their apps play. Tickless fetches that clean version for you. Nothing is edited or re-recorded, so quality stays intact.",
   },
   {
     q: "What links are supported?",
-    a: "TikTok links (tiktok.com/@user/video/123, short links like vm.tiktok.com/xxxx) and Instagram links (instagram.com/reel/xxxx, instagram.com/p/xxxx). Links copied straight from either app's Share menu work.",
+    a: "TikTok links (tiktok.com/@user/video/123, short links like vm.tiktok.com/xxxx), Instagram links (instagram.com/reel/xxxx, instagram.com/p/xxxx), and YouTube links (youtube.com/watch?v=..., youtu.be/..., or Shorts). Links copied straight from the app&apos;s Share menu work.",
   },
   {
     q: "Does it work with Instagram?",
     a: "Yes. Paste an Instagram Reel or video post link in the same box and Tickless detects it automatically. Public posts only. Photo carousels work too, and you can save each image or hit Select all to take the whole set.",
+  },
+  {
+    q: "Does it work with YouTube?",
+    a: "Yes. Paste a YouTube link (youtube.com/watch?v=..., a youtu.be/... link, or a Shorts link) in the same box. Most public videos work; age-restricted, private or member-only videos may fail. The audio-only option works too.",
   },
   {
     q: "Can I download the audio only?",

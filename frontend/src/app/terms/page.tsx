@@ -21,8 +21,9 @@ export default function TermsPage() {
       <h2 className="mt-6 text-base font-semibold tx">Not affiliated</h2>
       <p>
         Tickless is an independent product built by Optivis Labs. It is not affiliated
-        with, endorsed by, or connected to TikTok, ByteDance, Instagram, or Meta
-        Platforms. All trademarks are the property of their respective owners.
+        with, endorsed by, or connected to TikTok, ByteDance, Instagram, Meta,
+        YouTube, Google or their respective platforms. All trademarks are the
+        property of their respective owners.
       </p>
 
       <h2 className="mt-6 text-base font-semibold tx">Eligibility</h2>
@@ -38,7 +39,7 @@ export default function TermsPage() {
         download and for having the right to use it. Do not use Tickless to break the
         law, infringe the rights of others, or access material you are not permitted
         to access. Use of Tickless is also subject to the terms of the source platform
-        (TikTok, Instagram). Where those terms restrict downloading or automated
+        (TikTok, Instagram, YouTube). Where those terms restrict downloading or automated
         access, you use Tickless at your own risk.
       </p>
 

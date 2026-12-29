@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Tickless - Video Downloader",
     short_name: "Tickless",
     description:
-      "Download TikTok and Instagram videos without watermark.",
+      "Download TikTok, Instagram and YouTube videos without watermark.",
     start_url: "/",
     scope: "/",
     display: "standalone",

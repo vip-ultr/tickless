@@ -22,14 +22,47 @@ type Ad = {
   created_at: string;
 };
 
-type VisitBucket = { unique_visitors: number; total_visits: number };
+type VisitBucket = { unique_visitors: number; pageviews: number };
+type VisitDay = { visit_day: string; unique_visitors: number; pageviews: number };
 type VisitStats = {
   today: VisitBucket;
   week: VisitBucket;
   month: VisitBucket;
   year: VisitBucket;
-  daily: { visit_day: string; unique_visitors: number; total_visits: number }[];
+  daily: VisitDay[];
 };
+
+// The backend still names the hit total total_visits, but each hit is one
+// page view now (the beacon fires per load/navigation), so the admin exposes
+// it as pageviews. Normalising here keeps that mapping in one place.
+type VisitBucketResponse = { unique_visitors: number; total_visits: number };
+type VisitDayResponse = { visit_day: string; unique_visitors: number; total_visits: number };
+type VisitStatsResponse = {
+  today: VisitBucketResponse;
+  week: VisitBucketResponse;
+  month: VisitBucketResponse;
+  year: VisitBucketResponse;
+  daily: VisitDayResponse[];
+};
+
+function normalizeVisits(raw: VisitStatsResponse): VisitStats {
+  const bucket = (b: VisitBucketResponse): VisitBucket => ({
+    unique_visitors: b.unique_visitors,
+    pageviews: b.total_visits,
+  });
+  const day = (d: VisitDayResponse): VisitDay => ({
+    visit_day: d.visit_day,
+    unique_visitors: d.unique_visitors,
+    pageviews: d.total_visits,
+  });
+  return {
+    today: bucket(raw.today),
+    week: bucket(raw.week),
+    month: bucket(raw.month),
+    year: bucket(raw.year),
+    daily: raw.daily.map(day),
+  };
+}
 
 type PlatformDownloads = {
   today: number;
@@ -212,6 +245,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
   const [mobileName, setMobileName] = useState("");
   const [visits, setVisits] = useState<VisitStats | null>(null);
   const [downloads, setDownloads] = useState<DownloadStats | null>(null);
+  const [chartMetric, setChartMetric] = useState<"pageviews" | "unique">("pageviews");
 
   const authed = useCallback(
     (path: string, init?: RequestInit) =>
@@ -230,7 +264,7 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
     // Visit stats are non-critical; ignore failures silently.
     try {
       const vs = await authed("/api/admin/visits");
-      if (vs.ok) setVisits(await vs.json());
+      if (vs.ok) setVisits(normalizeVisits(await vs.json()));
     } catch { /* noop */ }
     try {
       const ds = await authed("/api/admin/downloads");
@@ -321,9 +355,10 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         <section className="mt-8">
           <h2 className="font-semibold">Site traffic</h2>
           <p className="mt-0.5 text-xs tx-muted">
-            Unique visitors by daily-hashed IP. Raw IPs are never stored.
+            Page views (every load and in-app navigation) and unique visitors by
+            daily-hashed IP. Raw IPs are never stored.
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {([
               ["Today", visits.today],
               ["7 days", visits.week],
@@ -332,22 +367,66 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
             ] as const).map(([label, b]) => (
               <div key={label} className="glass min-w-0 rounded-2xl p-4">
                 <p className="text-xs uppercase tracking-wider tx-muted">{label}</p>
-                <p className="mt-1 text-2xl font-semibold tx">{b.unique_visitors.toLocaleString()}</p>
+                <p className="mt-2 text-2xl font-semibold tabular-nums tx">
+                  {b.pageviews.toLocaleString()}
+                </p>
+                <p className="text-xs tx-muted">page views</p>
+                <div className="mt-3 border-t border-[var(--glass-border)] pt-2">
+                  <p className="text-sm font-semibold tabular-nums tx">
+                    {b.unique_visitors.toLocaleString()}
+                  </p>
+                  <p className="text-xs tx-muted">unique visitors</p>
+                </div>
               </div>
             ))}
           </div>
+          <p className="mt-2 text-xs tx-muted">
+            Unique visitors use a salt that resets each UTC day, so a returning
+            visitor counts again in multi-day totals. Page views are the
+            comparable number when checking against a page-view tool.
+          </p>
           {visits.daily.length > 1 && (
             <div className="glass mt-3 rounded-2xl p-4">
-              <p className="text-xs uppercase tracking-wider tx-muted">Last 30 days, unique visitors</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs uppercase tracking-wider tx-muted">
+                  Last 30 days, {chartMetric === "pageviews" ? "page views" : "unique visitors"}
+                </p>
+                <div
+                  role="group"
+                  aria-label="Chart metric"
+                  className="flex overflow-hidden rounded-lg border border-[var(--glass-border)]"
+                >
+                  {([
+                    ["pageviews", "Page views"],
+                    ["unique", "Unique"],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={chartMetric === value}
+                      onClick={() => setChartMetric(value)}
+                      className={`px-2.5 py-1 text-xs ${chartMetric === value ? "bg-[var(--brand-primary)] text-[var(--text-on-brand)] font-medium" : "tx-muted hover:tx"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="mt-3 flex h-24 items-end gap-1">
                 {visits.daily.map((d) => {
-                  const max = Math.max(...visits.daily.map((x) => x.unique_visitors), 1);
+                  const value = chartMetric === "pageviews" ? d.pageviews : d.unique_visitors;
+                  const max = Math.max(
+                    ...visits.daily.map((x) =>
+                      chartMetric === "pageviews" ? x.pageviews : x.unique_visitors,
+                    ),
+                    1,
+                  );
                   return (
                     <div
                       key={d.visit_day}
-                      title={`${d.visit_day}: ${d.unique_visitors} unique, ${d.total_visits} visits`}
+                      title={`${d.visit_day}: ${d.pageviews} page views, ${d.unique_visitors} unique`}
                       className="flex-1 rounded-t bg-[var(--brand-primary)] opacity-80"
-                      style={{ height: `${Math.max((d.unique_visitors / max) * 100, 4)}%` }}
+                      style={{ height: `${Math.max((value / max) * 100, 4)}%` }}
                     />
                   );
                 })}

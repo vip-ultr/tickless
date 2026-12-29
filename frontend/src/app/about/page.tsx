@@ -30,7 +30,7 @@ const TOOLS = [
     icon: Download,
     href: "/",
     title: "Downloader",
-    body: "Paste a TikTok or Instagram link and save the clean file: no watermark, real HD when a high-resolution version exists, photo posts, and audio-only MP3s.",
+    body: "Paste a TikTok, Instagram or YouTube link and save the clean file: no watermark, real HD when a high-resolution version exists, photo posts, and audio-only MP3s.",
   },
   {
     icon: Scissors,
@@ -92,7 +92,7 @@ export default function AboutPage() {
           wanted it.
         </h1>
         <p className="mt-5 max-w-xl text-base tx-muted md:text-lg">
-          Tickless is a free, no-sign-up toolkit for saving TikTok and Instagram
+          Tickless is a free, no-sign-up toolkit for saving TikTok, Instagram and YouTube
           videos cleanly, cutting them into clips, and stripping AI tags off the
           files you share.
         </p>
@@ -111,7 +111,7 @@ export default function AboutPage() {
             keep a log of what you saved.
           </p>
           <p className="mt-5 leading-relaxed tx-muted">
-            It grew the same way. TikTok came first, Instagram followed, and the
+            It grew the same way. TikTok came first, Instagram followed, YouTube joined, and the
             tools around the downloader arrived because the same problem showed up
             again: trimming a clip meant installing an editor, and sharing a
             photo with AI tags on it meant shipping the file&apos;s whole editing
@@ -170,9 +170,9 @@ export default function AboutPage() {
         <section className="glass mt-20 rounded-3xl p-8">
           <h2 className="text-xl font-bold tracking-tight">Where it works</h2>
           <p className="mt-5 leading-relaxed tx-muted">
-            TikTok and Instagram today, in the browser, on any device. Support for
-            more platforms is planned under the same roof, so one tool covers the
-            places you actually post and watch.
+            TikTok, Instagram and YouTube today, in the browser, on any device.
+            Support for more platforms is planned under the same roof, so one tool
+            covers the places you actually post and watch.
           </p>
           <p className="mt-5 leading-relaxed tx-muted">
             Tickless is built by{" "}
@@ -185,7 +185,7 @@ export default function AboutPage() {
               Optivis Labs
             </a>
             , an independent software studio that ships real products, not demos.
-            It is not affiliated with TikTok, ByteDance, Instagram, or Meta.
+            It is not affiliated with TikTok, ByteDance, Instagram, Meta, or Google.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link

@@ -1,4 +1,5 @@
 """Media extraction via yt-dlp. Returns clean (no-watermark) media metadata."""
+import importlib.util
 import os
 import shutil
 import tempfile
@@ -22,11 +23,15 @@ for _node_dir in ("/usr/bin", "/usr/local/bin", "/opt/node/bin"):
 # Rust port (bgutil-ytdlp-pot-provider-rs) as that backend — a single static
 # binary (bgutil-pot) running an HTTP server on POT_PROVIDER_URL. No Chrome,
 # no Node, no account needed; safe from a datacenter IP.
-try:
-    import bgutil_ytdlp_pot_provider  # noqa: F401  (plugin side-effect registers it)
-    _POT_PLUGIN = True
-except Exception:
-    _POT_PLUGIN = False
+# 1.3.x ships the plugin under yt_dlp_plugins, and yt-dlp auto-loads it
+# through entry points when YoutubeDL is created. Do NOT import it here:
+# importing registers the provider, and yt-dlp's plugin loader then imports
+# the same module and trips its duplicate-provider assertion (the download
+# would still work, but the log is noisy and some builds fail to load it).
+# Check availability only.
+_POT_PLUGIN = importlib.util.find_spec(
+    "yt_dlp_plugins.extractor.getpot_bgutil_http"
+) is not None
 
 # The bgutil-pot Rust binary location (installed in the Docker image).
 _POT_BINARY = os.getenv("POT_BINARY", "/usr/local/bin/bgutil-pot")
@@ -212,17 +217,22 @@ def download_media(url: str, dest_dir: str, kind: str = "video") -> tuple[str, s
     Returns (file_path, title, uploader). Raises on failure.
     """
     is_audio = kind == "audio"
+    # Reuse the extraction options so downloads get the same bot-wall
+    # mitigation (PO-token extractor args, geo bypass) as metadata requests.
+    # _YDL_OPTS sets skip_download=True; downloads must clear it.
     opts = {
+        **{k: v for k, v in _YDL_OPTS.items() if k != "skip_download"},
+        **_platform_cookie_opts(url),
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "skip_download": False,
         "outtmpl": f"{dest_dir}/%(id)s.%(ext)s",
         "restrictfilenames": True,
         "socket_timeout": 20,
         "retries": 5,
         "fragment_retries": 5,
     }
-    opts.update(_platform_cookie_opts(url))
     if is_audio:
         opts["format"] = "bestaudio/best"
         if shutil.which("ffmpeg"):
@@ -231,17 +241,27 @@ def download_media(url: str, dest_dir: str, kind: str = "video") -> tuple[str, s
             ]
         # Without ffmpeg (local dev only; the Docker image ships it) we
         # serve the original audio container instead of converting.
-    else:
-        # Prefer clean progressive mp4 (play_addr), fall back to best.
-        opts["format"] = "best[ext=mp4]/best"
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        # TikTok's web page intermittently fails extraction ("universal data
-        # for rehydration"); a single retry usually succeeds.
-        last_err = None
-        for _ in range(5):
+    # Video: prefer a clean H.264/AAC MP4 (plays everywhere, much smaller than
+    # the AV1/Opus streams YouTube often serves first); if that selector is
+    # unavailable, fall back to any MP4, then to separate streams merged by
+    # ffmpeg.
+    formats = ["bestaudio/best"] if is_audio else [
+        "bv*[vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]",
+        "best[ext=mp4]/best",
+        "bv*+ba/b",
+    ]
+    if not is_audio:
+        opts["merge_output_format"] = "mp4"
+
+    last_err = None
+    for format_str in formats:
+        attempt_opts = {**opts, "format": format_str}
+        for _ in range(3):
             try:
-                info = ydl.extract_info(url, download=True)
+                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                last_err = None
                 break
             except DownloadError as e:
                 last_err = e
@@ -253,16 +273,30 @@ def download_media(url: str, dest_dir: str, kind: str = "video") -> tuple[str, s
                     raise ExtractionError("use_cobalt")
                 # On YouTube bot-wall without effective cookies, try an
                 # alternate player client without relying on account cookies.
-                if "not a bot" in str(e).lower() and _is_youtube_url(url) and not _platform_cookie_opts(url):
-                    opts = {**opts, **_yt_browser_fallback_opts(url)}
-        else:
-            raise last_err if last_err else DownloadError("extraction failed")
-        title = (info.get("title") or "").strip()
-        uploader = (info.get("uploader") or info.get("creator") or "").strip()
-        path = ydl.prepare_filename(info)
-        if is_audio and shutil.which("ffmpeg"):
-            path = path.rsplit(".", 1)[0] + ".mp3"
-        return path, title, uploader
+                # When POT is enabled it should already have solved the
+                # challenge, so don't replace its extractor args (that would
+                # drop the PO-token provider).
+                if (
+                    "not a bot" in str(e).lower()
+                    and _is_youtube_url(url)
+                    and not _platform_cookie_opts(url)
+                    and not YOUTUBE_USE_POT
+                ):
+                    attempt_opts = {**attempt_opts, **_yt_browser_fallback_opts(url)}
+        if last_err is None:
+            break
+    if last_err is not None:
+        raise last_err
+
+    # Success: `info`/`ydl` come from the last successful attempt. Return
+    # explicitly — this block used to be unreachable because it was indented
+    # under the raise above.
+    title = (info.get("title") or "").strip()
+    uploader = (info.get("uploader") or info.get("creator") or "").strip()
+    path = ydl.prepare_filename(info)
+    if is_audio and shutil.which("ffmpeg"):
+        path = path.rsplit(".", 1)[0] + ".mp3"
+    return path, title, uploader
 
 
 class ExtractionError(Exception):
@@ -280,30 +314,87 @@ _YDL_OPTS = {
     # defeat a hard uploader country-lock (that needs an egress IP in an
     # allowed country, i.e. a proxy/VPN), but it helps some regions.
     "geo_bypass": True,
+    # yt-dlp 2026.12+ needs a JS runtime for YouTube. Node is already in the
+    # image (Cobalt uses it); without a runtime yt-dlp falls back to
+    # SABR-only clients and downloads 403.
+    "js_runtimes": {"node": {}},
 }
-# When the PO-token provider is available (datacenter IP, no cookies), request
-# the `web`/`web_safari` clients so yt-dlp auto-injects the solved po_token, and
-# point the bgutil plugin at our local Rust provider HTTP server.
+# When the PO-token provider is available (datacenter IP, no cookies), point
+# the bgutil plugin at our local Rust provider HTTP server. Do not pin
+# web_safari/web: current yt-dlp defaults (tv_samsung, visionos, web) return
+# formats, and hardcoding an old client is what forces SABR/403.
 if YOUTUBE_USE_POT:
     _YDL_OPTS["extractor_args"] = {
-        "youtube": {"player_client": ["web_safari", "web"]},
         "youtubepot-bgutilhttp": {"base_url": POT_PROVIDER_URL},
     }
 
 
 def _pick_best_video(info: dict) -> dict | None:
-    """Return the best progressive mp4 with audio, preferring higher resolution."""
+    """Return the best video stream, preferring a combined video+audio format.
+
+    YouTube from datacenter IPs often only exposes DASH streams (video-only
+    and audio-only). Returning the video-only stream is fine: the downloader
+    merges it with the audio track, and extract() still reports a usable
+    video_url/audio_url pair.
+    """
     formats = info.get("formats") or []
-    candidates = [
+    combined = [
         f for f in formats
         if f.get("url")
         and f.get("vcodec") not in (None, "none")
         and f.get("acodec") not in (None, "none")
     ]
+    if combined:
+        combined.sort(key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), reverse=True)
+        return combined[0]
+    video_only = [
+        f for f in formats
+        if f.get("url")
+        and f.get("vcodec") not in (None, "none")
+        and f.get("acodec") in (None, "none")
+    ]
+    if not video_only:
+        return None
+    video_only.sort(key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), reverse=True)
+    return video_only[0]
+
+
+def _pick_best_audio(info: dict) -> dict | None:
+    """Return the best audio-only stream (DASH audio, when present)."""
+    formats = info.get("formats") or []
+    candidates = [
+        f for f in formats
+        if f.get("url")
+        and f.get("vcodec") in (None, "none")
+        and f.get("acodec") not in (None, "none")
+    ]
     if not candidates:
         return None
-    candidates.sort(key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), reverse=True)
+    candidates.sort(key=lambda f: (f.get("abr") or 0, f.get("tbr") or 0), reverse=True)
     return candidates[0]
+
+
+def _pick_h264_pair(info: dict) -> tuple[dict | None, dict | None]:
+    """Pick the H.264/AAC pair download_media prefers, so extract() reports
+    the resolution of the file the user will actually receive."""
+    formats = info.get("formats") or []
+    videos = [
+        f for f in formats
+        if f.get("url") and (f.get("vcodec") or "").startswith("avc1")
+    ]
+    if not videos:
+        return None, None
+    videos.sort(key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), reverse=True)
+    audios = [
+        f for f in formats
+        if f.get("url")
+        and f.get("vcodec") in (None, "none")
+        and f.get("acodec") not in (None, "none")
+    ]
+    m4a = [f for f in audios if f.get("ext") in ("m4a", "mp4")]
+    pool = m4a or audios
+    pool.sort(key=lambda f: (f.get("abr") or 0, f.get("tbr") or 0), reverse=True)
+    return videos[0], (pool[0] if pool else None)
 
 
 def extract(url: str) -> dict:
@@ -332,11 +423,10 @@ def extract(url: str) -> dict:
                         raise ExtractionError(code)
                 elif YOUTUBE_USE_POT:
                     # Cookie-less bot-wall defeat: let the PO-token provider
-                    # solve YouTube's Proof-of-Origin challenge for the `web`
-                    # client. No account needed.
+                    # solve YouTube's Proof-of-Origin challenge. No account
+                    # needed; use the current default client set.
                     try:
-                        with yt_dlp.YoutubeDL({**_YDL_OPTS, "extractor_args":
-                            {"youtube": {"player_client": ["web_safari", "web"]}}}) as ydl:
+                        with yt_dlp.YoutubeDL(dict(_YDL_OPTS)) as ydl:
                             info = ydl.extract_info(url, download=False)
                     except Exception:
                         raise ExtractionError(code)
@@ -382,17 +472,22 @@ def extract(url: str) -> dict:
     if is_photo_slideshow(info):
         raise ExtractionError("use_cobalt")
 
-    best = _pick_best_video(info)
-    video_url = (best or {}).get("url") or info.get("url")
+    best_video = _pick_best_video(info)
+    best_audio = _pick_best_audio(info)
+    # Report the H.264/AAC pair that download_media actually prefers, so the
+    # resolution in the UI matches the delivered file (the max-res stream may
+    # only exist as AV1).
+    h264_video, h264_audio = _pick_h264_pair(info)
+    if h264_video is not None:
+        best_video = h264_video
+        if h264_audio is not None:
+            best_audio = h264_audio
+    video_url = (best_video or {}).get("url") or info.get("url")
     if not video_url:
         raise ExtractionError("no_media")
 
-    # Audio-only stream if available
-    audio_url = None
-    for f in (info.get("formats") or []):
-        if f.get("acodec") not in (None, "none") and f.get("vcodec") in (None, "none") and f.get("url"):
-            audio_url = f["url"]
-            break
+    # Best audio-only stream (DASH audio when the video is video-only).
+    audio_url = (best_audio or {}).get("url")
 
     return {
         "title": (info.get("title") or info.get("description") or "video")[:200],
@@ -401,6 +496,6 @@ def extract(url: str) -> dict:
         "thumbnail": info.get("thumbnail"),
         "video_url": video_url,
         "audio_url": audio_url,
-        "width": (best or {}).get("width"),
-        "height": (best or {}).get("height"),
+        "width": (best_video or {}).get("width"),
+        "height": (best_video or {}).get("height"),
     }

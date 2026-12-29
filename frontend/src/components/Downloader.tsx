@@ -14,7 +14,7 @@ type Result = {
   video_url: string | null;
   audio_url: string | null;
   height: number | null;
-  platform?: "tiktok" | "instagram";
+  platform?: "tiktok" | "instagram" | "youtube";
   gallery?: string[];
   gallery_types?: string[];
   photo_urls?: string[];
@@ -97,8 +97,8 @@ export function Downloader() {
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            aria-label="TikTok or Instagram link"
-            placeholder="Paste your TikTok or Instagram link"
+            aria-label="TikTok, Instagram or YouTube link"
+            placeholder="Paste your TikTok, Instagram or YouTube link"
             style={{ color: "var(--text-primary)", caretColor: "var(--brand-primary)" }}
             className="w-full bg-transparent py-3 font-mono text-sm outline-none placeholder:tx-muted"
           />
@@ -120,7 +120,7 @@ export function Downloader() {
         </button>
       </form>
       <p className="mt-3 px-2 text-xs tx-muted">
-        Works with tiktok.com, vm.tiktok.com, instagram.com and short links.
+        Works with tiktok.com, vm.tiktok.com, instagram.com, youtu.be / youtube.com and short links.
       </p>
 
       {/* States */}
@@ -202,17 +202,34 @@ function ResultCard({ data, sourceUrl, onReset }: { data: Result; sourceUrl: str
   };
 
   // Used only when the backend's Content-Disposition is unavailable. Mirrors
-  // build_download_filename(): strip hashtags and filesystem-hostile
-  // characters, cap the caption, then append the index and the real extension.
+  // build_download_filename() in backend/main.py so the fallback is the same
+  // name the normal path uses: "<uploader> - <title> - Tickless.<ext>", with
+  // hashtag/forbidden-character stripping, the 40-char cap, the _N gallery
+  // index and the platform-specific empty-title fallback.
   const fallbackName = (idx: number, blob: Blob) => {
-    const title = (data.title || data.platform || "download")
-      .replace(/#\S+/g, "")
-      .replace(/[<>:"/\\|?*]/g, "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 40)
-      .trim();
-    return `tickless_${title || "download"}_${idx + 1}.${extFor(blob, idx)}`;
+    const ext = extFor(blob, idx);
+    const cleanPart = (raw: string) =>
+      raw
+        .replace(/[\u0000-\u001f<>:"/\\|?*]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^[ ._-]+|[ ._-]+$/g, "");
+    // The backend strips hashtags from the caption only, not the uploader.
+    const title = (data.title || "").replace(/#\S+/g, "");
+    const parts = [cleanPart(data.author || ""), cleanPart(title)].filter(Boolean);
+    let stem = parts.join(" - ").slice(0, 40).replace(/[ ._-]+$/, "");
+    if (!stem) {
+      const platform =
+        data.platform === "instagram"
+          ? "instagram"
+          : data.platform === "youtube"
+            ? "youtube"
+            : "tiktok";
+      // Same condition as the backend: only an .mp4 extension is "video".
+      stem = `${platform} ${ext === "mp4" ? "video" : "audio"}`;
+    }
+    stem = `${stem}_${idx + 1} - Tickless`;
+    return `${stem}.${ext}`;
   };
 
   const toggleSelect = (idx: number) => {
@@ -363,7 +380,7 @@ function ResultCard({ data, sourceUrl, onReset }: { data: Result; sourceUrl: str
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 text-sm font-medium">{data.title}</p>
           <p className="mt-1 text-xs tx-muted">
-            {data.platform === "instagram" ? "Instagram" : "TikTok"} · @{data.author}
+            {data.platform === "instagram" ? "Instagram" : data.platform === "youtube" ? "YouTube" : "TikTok"} · @{data.author}
             {data.duration ? ` · ${data.duration}s` : ""}
             {data.height ? ` · ${data.height}p` : ""}
           </p>

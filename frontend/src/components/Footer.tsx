@@ -10,7 +10,7 @@ export function Footer() {
           <div className="max-w-xs">
             <Wordmark className="text-lg" />
             <p className="mt-3 text-sm tx-muted">
-              The clean way to save TikTok and Instagram videos.
+              The clean way to save TikTok, Instagram and YouTube videos.
             </p>
           </div>
           <div className="flex flex-col gap-6 sm:flex-row sm:gap-10 md:gap-12">
@@ -57,7 +57,7 @@ export function Footer() {
           >
             Optivis Labs
           </a>
-          . Not affiliated with TikTok, ByteDance, Instagram, or Meta.{" "}
+          . Not affiliated with TikTok, ByteDance, Instagram, Meta, YouTube, Google or their respective brands.{" "}
           <button
             type="button"
             data-cc="show-preferencesModal"

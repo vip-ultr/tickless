@@ -217,6 +217,8 @@ def build_download_filename(
     if not stem:
         if platform == "youtube":
             stem = "youtube video" if ext == "mp4" else "youtube audio"
+        elif platform == "instagram":
+            stem = "instagram video" if ext == "mp4" else "instagram audio"
         else:
             stem = "tiktok video" if ext == "mp4" else "tiktok audio"
     # Per-gallery index suffix (e.g. _1, _2) — added AFTER the cap so it is
@@ -570,11 +572,15 @@ async def api_download(
     else:
         media_type = "video/mp4"
 
-    # Gallery-aware unique filename. The index suffix is applied inside
+    # Gallery-aware unique filename. Pass the raw title and the detected platform
+    # so YouTube gets the same "<uploader> - <title> - Tickless.<ext>"
+    # convention as TikTok/Instagram, including the platform-specific
+    # empty-title fallback. The index suffix is applied inside
     # build_download_filename AFTER the caption cap, so it is never truncated
     # away even for long captions (fixes identical names on multi-image posts).
-    stem = title or "tickless-download"
-    utf8_name, ascii_name = build_download_filename(stem, uploader, real_ext, index=gallery_index)
+    utf8_name, ascii_name = build_download_filename(
+        title, uploader, real_ext, platform=platform, index=gallery_index
+    )
 
     # Count the completed download per platform (non-blocking, never fails).
     record_download(platform, kind)

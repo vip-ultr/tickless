@@ -4,7 +4,14 @@ import os as _os
 import pytest
 
 from validation import normalize_and_validate
-from extractor import extract, ExtractionError
+from extractor import (
+    _pick_best_audio,
+    _pick_best_video,
+    _pick_h264_pair,
+    download_media,
+    extract,
+    ExtractionError,
+)
 
 LIVE_URL = "https://www.tiktok.com/@scout2015/video/6718335390845095173"
 
@@ -80,6 +87,100 @@ def test_live_extraction():
     assert data["duration"] == 10
 
 
+def test_pick_best_video_handles_dash_separate_streams():
+    """YouTube from datacenter IPs often has no combined format: extract()
+    must still pick the best video-only stream and the best audio stream."""
+    info = {
+        "formats": [
+            {"format_id": "video_only", "url": "https://cdn/v.mp4",
+             "vcodec": "avc1", "acodec": "none", "height": 1080, "tbr": 4000},
+            {"format_id": "audio_only", "url": "https://cdn/a.m4a",
+             "vcodec": "none", "acodec": "mp4a", "abr": 128, "tbr": 128},
+            {"format_id": "combined", "url": "https://cdn/c.mp4",
+             "vcodec": "avc1", "acodec": "mp4a", "height": 720, "tbr": 2000},
+        ]
+    }
+    # A combined stream wins even at a lower resolution.
+    assert _pick_best_video(info)["format_id"] == "combined"
+    assert _pick_best_audio(info)["format_id"] == "audio_only"
+
+
+def test_pick_best_video_prefers_video_only_when_no_combined():
+    info = {
+        "formats": [
+            {"format_id": "video_1080", "url": "https://cdn/v1080.mp4",
+             "vcodec": "avc1", "acodec": "none", "height": 1080, "tbr": 4000},
+            {"format_id": "video_720", "url": "https://cdn/v720.mp4",
+             "vcodec": "avc1", "acodec": "none", "height": 720, "tbr": 2000},
+            {"format_id": "audio", "url": "https://cdn/a.m4a",
+             "vcodec": "none", "acodec": "mp4a", "abr": 128, "tbr": 128},
+        ]
+    }
+    assert _pick_best_video(info)["format_id"] == "video_1080"
+    assert _pick_best_audio(info)["format_id"] == "audio"
+
+
+def test_pick_h264_pair_prefers_avc1_and_m4a():
+    """extract() reports the resolution of the H.264/AAC file download_media
+    fetches, not a higher-res AV1-only stream."""
+    info = {"formats": [
+        {"format_id": "av1_2160", "url": "https://cdn/av1.mp4",
+         "vcodec": "av01", "acodec": "none", "height": 2160, "tbr": 8000},
+        {"format_id": "avc1_1080", "url": "https://cdn/avc1.mp4",
+         "vcodec": "avc1", "acodec": "none", "height": 1080, "tbr": 5000},
+        {"format_id": "opus", "url": "https://cdn/opus.webm",
+         "vcodec": "none", "acodec": "opus", "ext": "webm", "abr": 160, "tbr": 160},
+        {"format_id": "m4a", "url": "https://cdn/audio.m4a",
+         "vcodec": "none", "acodec": "mp4a", "ext": "m4a", "abr": 128, "tbr": 128},
+    ]}
+    video, audio = _pick_h264_pair(info)
+    assert video["format_id"] == "avc1_1080"
+    assert audio["format_id"] == "m4a"
+
+
+def test_pick_h264_pair_returns_none_without_avc1():
+    info = {"formats": [
+        {"format_id": "av1_2160", "url": "https://cdn/av1.mp4",
+         "vcodec": "av01", "acodec": "none", "height": 2160, "tbr": 8000},
+    ]}
+    assert _pick_h264_pair(info) == (None, None)
+
+
+def test_download_media_returns_path_on_success(monkeypatch, tmp_path):
+    """Regression: the success path was accidentally indented under the
+    raise, so a good download returned None instead of (path, title, uploader)."""
+    import types
+
+    import extractor as extractor_mod
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download=True):
+            assert download is True
+            return {"id": "abc123", "title": "Test video", "uploader": "Test Uploader"}
+
+        def prepare_filename(self, info):
+            return str(tmp_path / "abc123.mp4")
+
+    monkeypatch.setattr(
+        extractor_mod, "yt_dlp", types.SimpleNamespace(YoutubeDL=FakeYDL)
+    )
+    path, title, uploader = download_media(
+        "https://youtu.be/abc123", str(tmp_path), "video"
+    )
+    assert path == str(tmp_path / "abc123.mp4")
+    assert title == "Test video"
+    assert uploader == "Test Uploader"
+
+
 # ---- download filename builder ----
 from main import build_download_filename
 
@@ -146,6 +247,48 @@ def test_filename_gallery_index_survives_long_caption():
     assert second.endswith("_2 - Tickless.jpg")
     # Index suffix is not truncated away by the 40-char caption cap.
     assert "_1" in base and "_2" in second
+
+
+def test_filename_uses_raw_title_and_platform():
+    """YouTube must get the same convention as TikTok/Instagram:
+    <uploader> - <title> - Tickless.ext, with the platform-specific empty
+    title fallback. Regression: /api/download used a 'tickless-download'
+    placeholder and no platform, so YouTube fell back to 'tiktok video'."""
+    assert (
+        build_download_filename("", "", "mp4", platform="youtube")[0]
+        == "youtube video - Tickless.mp4"
+    )
+    assert (
+        build_download_filename("", "", "mp3", platform="instagram")[0]
+        == "instagram audio - Tickless.mp3"
+    )
+    assert (
+        build_download_filename("cool #fyp", "someone", "mp4", index=2)[0]
+        == "someone - cool_3 - Tickless.mp4"
+    )
+
+
+def test_api_download_filename_uses_platform_and_raw_title(client, monkeypatch, tmp_path):
+    """End-to-end wiring: /api/download must pass the raw title and detected
+    platform, not a placeholder/'tiktok' default."""
+    import main as main_mod
+
+    src = tmp_path / "source.mp4"
+    src.write_bytes(b"x")
+
+    def fake_download_media(url, dest_dir, kind="video"):
+        return str(src), "", ""
+
+    monkeypatch.setattr(main_mod, "download_media", fake_download_media)
+    key = _os.getenv("TICKLESS_API_KEY", "")
+    headers = {"X-Tickless-Key": key} if key else {}
+    r = client.get(
+        "/api/download",
+        params={"url": "https://youtu.be/abc123", "kind": "video"},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    assert "youtube video - Tickless.mp4" in r.headers["content-disposition"]
 
 
 def test_cors_exposes_content_disposition():

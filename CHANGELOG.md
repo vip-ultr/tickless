@@ -147,6 +147,15 @@ lives under [Unreleased].
   paid enquiry never lands in the takedown queue. Linked from the footer's
   Company column and added to the sitemap at 0.5, and **not** from the nav
   bar, which carries conversion links only.
+- **YouTube downloads, no cookies.** YouTube links (watch, youtu.be and
+  Shorts) now work end to end. yt-dlp's default player clients plus the
+  self-hosted bgutil PO-token provider solve YouTube's bot wall without
+  account cookies, and a local Node runtime supplies the JS challenge solver.
+  The extractor no longer pins the old `web_safari` client (which forced
+  SABR/403); it uses the current DASH streams and merges video+audio with
+  ffmpeg into an H.264/AAC MP4. Verified with a real 1080p download of
+  `youtu.be/QTXLnc3wk4Q` (79 s, 20.4 MB) through `/api/download`. This also
+  fixed a latent bug where a successful yt-dlp download returned no path.
 
 ### Changed
 
@@ -212,6 +221,16 @@ lives under [Unreleased].
   the card is informational and relies on the same ✕. The button row no
   longer renders when there is no button in it, so the empty gap it would
   have left is gone with it.
+- **Site traffic now counts page views instead of browser sessions.** The
+  visit beacon fired once per `sessionStorage` session and only on the first
+  load, so the admin's hit total behaved like sessions and ignored in-app
+  navigation. It now fires on every document load and every route change, and
+  the admin shows page views next to unique visitors in every time card and in
+  a daily chart with a Page views / Unique visitors toggle. The existing
+  `total_visits` hit count is now the page-view count; the backend comment and
+  the privacy page say so. Unique visitors still use the daily salt, so
+  multi-day totals count a returning visitor again on a new day, which is
+  noted on the page.
 
 ### Fixed
 

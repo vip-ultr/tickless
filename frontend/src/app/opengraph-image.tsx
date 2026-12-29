@@ -13,7 +13,7 @@ import { OG_FACES, OG_ICON_DATA } from "@/lib/og-assets";
 //     headline with the accent word, muted subline.
 // Brand tokens (LOCKED, see globals.css): midnight ground, electric lime
 // primary, luminous cyan accent, no gradients.
-export const alt = "Tickless - clean, watermark-free TikTok and Instagram downloads";
+export const alt = "Tickless - clean, watermark-free TikTok, Instagram and YouTube downloads";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -107,7 +107,7 @@ export default function OpengraphImage() {
           >
             {/* Text wrapped in one span: Satori splits bare text nodes inside
                 flex containers into per-word items with uneven spacing. */}
-            <span>Free TikTok &amp; Instagram downloader</span>
+            <span>Free TikTok, Instagram &amp; YouTube downloader</span>
           </div>
           <div
             style={{

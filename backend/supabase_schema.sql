@@ -55,7 +55,10 @@ create table if not exists visits (
 
 create index if not exists visits_day_idx on visits (visit_day);
 
--- One row per visitor per day; repeat loads bump hits.
+-- One row per visitor per day; each call is one page view (the frontend fires
+-- per load/navigation) and repeat loads bump hits. The row upserts per
+-- visitor/day, so sum(hits) is page views and distinct hashes are unique
+-- visitors for that day.
 create or replace function record_visit(p_hash text)
 returns void language plpgsql as $$
 begin

@@ -44,15 +44,29 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN pip install --no-cache-dir --upgrade yt-dlp
 
 # PO-token provider (cookie-less YouTube bot-wall defeat).
-#   - Python plugin (bgutil-ytdlp-pot-provider) registers with yt-dlp's POT
-#     framework so yt-dlp auto-requests a token for the web/web_safari clients.
-#   - Rust provider binary (bgutil-pot-linux-x86_64) is the token *backend*; it
-#     implements BotGuard natively (no Chrome/Node). We run it as a local HTTP
-#     server on 127.0.0.1:4416 and point the plugin at it via extractor_args.
-RUN pip install --no-cache-dir bgutil-ytdlp-pot-provider \
+#   - Python plugin (bgutil-ytdlp-pot-provider==1.3.1) registers with yt-dlp's
+#     POT framework so yt-dlp auto-requests a token for the web/web_safari
+#     clients. 1.3.1 exposes it under yt_dlp_plugins; extractor.py imports
+#     that path when the older top-level module is gone.
+#   - Rust provider binary v0.8.1 is the token *backend*; it implements
+#     BotGuard natively (no Chrome/Node). It is started as
+#     `bgutil-pot server --port 4416 --host 127.0.0.1` by start.sh (v0.8.1
+#     removed the old --port/--address flags). We run it on
+#     127.0.0.1:4416 and point the plugin at it via extractor_args.
+#   - The pinned plugin needs a compatibility patch for the yt-dlp nightly in
+#     this image and the pinned server: some yt-dlp builds pass the base URL
+#     as a string/character list (the plugin indexed it to "h", so it pinged a
+#     relative URL and never got a token), and plugin 1.3.1 refuses to run
+#     against server 0.8.1 because the majors differ (0.8.1 is the latest
+#     server release; its API is compatible). patch_pot_plugin.py applies
+#     both fixes idempotently and fails the build if the plugin layout
+#     changes, so this can't be silently skipped.
+COPY patch_pot_plugin.py /tmp/patch_pot_plugin.py
+RUN pip install --no-cache-dir bgutil-ytdlp-pot-provider==1.3.1 \
     && curl -fsSL -o /usr/local/bin/bgutil-pot \
         "https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-linux-x86_64" \
-    && chmod +x /usr/local/bin/bgutil-pot
+    && chmod +x /usr/local/bin/bgutil-pot \
+    && python /tmp/patch_pot_plugin.py
 
 # ---------------------------------------------------------------------------
 # COBALT SIDECAR

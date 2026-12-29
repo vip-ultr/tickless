@@ -224,7 +224,7 @@ authoritative. Terms carries its own "Last updated: 1 August 2026" stamp.
 
 ### Privacy (/privacy)
 - **Heading:** Privacy Policy
-- **Gist:** no account, no stored videos, no download history, no sale of data; visit analytics on a daily-salted SHA-256 hash of the IP, never the raw IP; aggregate download counts with no user identifier; processors are Vercel and Render; children; rights and lawful basis under GDPR and the NDPA; contact.
+- **Gist:** no account, no stored videos, no download history, no sale of data; page-view and unique-visit analytics (one hit per load/navigation) on a daily-salted SHA-256 hash of the IP, never the raw IP; aggregate download counts with no user identifier; processors are Vercel and Render; children; rights and lawful basis under GDPR and the NDPA; contact.
 - **Full copy lives in** `frontend/src/app/privacy/page.tsx`.
 
 ### Copyright (/copyright)

@@ -15,7 +15,10 @@ set -e
 export PATH="$PATH:/usr/bin:/usr/local/bin"
 
 # 1. PO-token provider (YouTube bot-wall).
-/usr/local/bin/bgutil-pot --port 4416 --address 127.0.0.1 >/tmp/pot.log 2>&1 &
+# v0.8.1 uses a `server` subcommand; the old --port/--address flags were
+# removed and the command above would exit immediately, leaving every
+# YouTube download with a 403.
+/usr/local/bin/bgutil-pot server --port 4416 --host 127.0.0.1 >/tmp/pot.log 2>&1 &
 
 # 2. Cobalt sidecar. Logs go to stdout so they show up in Render's log stream
 #    (the old separate service only ever showed deploy logs, which is why
@@ -146,5 +149,23 @@ if [ -n "$COBALT_HTTP_PROXY" ] || [ -n "$COBALT_HTTPS_PROXY" ]; then
 fi
 
 # 3. The API. Runs in the foreground as PID 1's child so Render tracks it.
+
+# The PO-token provider is what lets YouTube downloads past the bot wall.
+# Wait briefly for it and warn loudly (without taking TikTok/IG down) if the
+# binary is missing or the wrong subcommand was used.
+pot_ok=0
+i=0
+while [ "$i" -lt 10 ]; do
+    if curl -fsS -m 2 http://127.0.0.1:4416/ping >/dev/null 2>&1; then pot_ok=1; break; fi
+    i=$((i + 1))
+    sleep 1
+done
+if [ "$pot_ok" -eq 1 ]; then
+    echo "[start] POT provider is up on 127.0.0.1:4416"
+else
+    echo "[start] WARNING: POT provider not responding on 127.0.0.1:4416; YouTube downloads may fail with 403." >&2
+    tail -n 20 /tmp/pot.log >&2 || true
+fi
+
 pip install --no-cache-dir --upgrade yt-dlp >/dev/null 2>&1 || true
 exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}"

@@ -6,13 +6,13 @@ import { ConsentBanner } from "@/components/ConsentBanner";
 import { ShieldOff, Sparkles, MonitorSmartphone, EyeOff, BadgeCheck, AudioLines } from "lucide-react";
 
 const STEPS = [
-  { n: "1", title: "Copy the link", body: "In TikTok or Instagram, tap Share, then Copy link." },
+  { n: "1", title: "Copy the link", body: "In TikTok, Instagram or YouTube, tap Share, then Copy link." },
   { n: "2", title: "Paste it here", body: "Drop the link in the box above and hit Download." },
   { n: "3", title: "Save the clean file", body: "It lands straight on your device. Take the video, or grab just the audio as an MP3." },
 ];
 
 const FEATURES = [
-  { icon: ShieldOff, title: "No watermark", body: "You get the same clean file TikTok serves inside its own app, not a re-recorded copy." },
+  { icon: ShieldOff, title: "No watermark", body: "You get the same clean file the platform serves inside its own app, not a re-recorded copy." },
   { icon: Sparkles, title: "Real HD", body: "When a high-resolution version exists, that is what you get. No quality loss." },
   { icon: MonitorSmartphone, title: "Nothing to install", body: "It runs in your browser on your phone, tablet, or computer." },
   { icon: EyeOff, title: "We keep nothing", body: "No accounts, no download history, no copies stored on our side." },
@@ -28,9 +28,9 @@ const FEATURES = [
 const HOW_TO_JSON_LD = {
   "@context": "https://schema.org",
   "@type": "HowTo",
-  name: "How to download a TikTok or Instagram video without a watermark",
+  name: "How to download a TikTok, Instagram or YouTube video without a watermark",
   description:
-    "Paste a TikTok or Instagram link into Tickless and save the clean file, or just the audio, straight to your device.",
+    "Paste a TikTok, Instagram or YouTube link into Tickless and save the clean file, or just the audio, straight to your device.",
   totalTime: "PT1M",
   step: STEPS.map((s, i) => ({
     "@type": "HowToStep",
@@ -48,7 +48,7 @@ const WEB_APP_JSON_LD = {
   applicationCategory: "MultimediaApplication",
   operatingSystem: "Any",
   description:
-    "Free TikTok and Instagram video downloader that saves files without a watermark, plus photo posts and audio-only MP3s. No account and no app.",
+    "Free TikTok, Instagram and YouTube video downloader that saves files without a watermark, plus photo posts and audio-only MP3s. No account and no app.",
   inLanguage: "en",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   publisher: { "@type": "Organization", name: "Optivis Labs" },
@@ -64,9 +64,9 @@ export default function Home() {
         <AdSlot slot="leaderboard" className="pt-6" />
         {/* Hero */}
         <section className="pt-10 md:pt-16">
-          <p className="mb-4 text-sm font-medium tx-accent">Free TikTok &amp; Instagram downloader</p>
+          <p className="mb-4 text-sm font-medium tx-accent">Free TikTok, Instagram &amp; YouTube downloader</p>
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight md:text-5xl">
-            Save any TikTok or Instagram video without the <span className="tx-accent">watermark</span>.
+            Save any TikTok, Instagram or YouTube video without the <span className="tx-accent">watermark</span>.
           </h1>
           <p className="mt-5 max-w-xl text-base tx-muted md:text-lg">
             Paste the link and the clean video lands on your device in seconds. No app to install, no account to make.
@@ -115,7 +115,7 @@ export default function Home() {
         {/* Closing band */}
         <section className="mt-24 text-center">
           <h2 className="text-3xl font-extrabold tracking-tight md:text-4xl">
-            One box. TikTok and Instagram.
+            One box. TikTok, Instagram and YouTube.
           </h2>
           <p className="mt-4 tx-muted">Paste a link above and see for yourself.</p>
         </section>

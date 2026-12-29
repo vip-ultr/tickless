@@ -45,7 +45,13 @@ def visitor_hash(ip: str) -> str:
 
 @router.post("/api/visit")
 async def record_visit(request: Request):
-    """Visit beacon called once per page load by the frontend."""
+    """Record one page view.
+
+    The frontend calls this on every document load and in-app navigation. The
+    visits table upserts one row per visitor/day and increments hits, so
+    sum(hits) is page views and distinct hashes are unique visitors for that
+    day.
+    """
     sb = _sb()
     if sb:
         try:

@@ -5,7 +5,7 @@ import { AdSlot } from "@/components/AdSlot";
 import { ConsentBanner } from "@/components/ConsentBanner";
 
 export const metadata = {
-  title: "Clip - Trim TikTok & Instagram videos into clips | Tickless",
+  title: "Clip - Trim TikTok, Instagram & YouTube videos into clips | Tickless",
   description:
     "Trim any TikTok, Instagram, or YouTube video into clean clips. Cut one long video into many segments, or grab just the audio.",
   alternates: { canonical: "/clip" },
