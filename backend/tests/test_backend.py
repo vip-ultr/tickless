@@ -320,6 +320,78 @@ def test_api_download_filename_uses_platform_and_raw_title(client, monkeypatch, 
     assert "youtube video - Tickless.mp4" in r.headers["content-disposition"]
 
 
+def test_api_extract_falls_back_to_cobalt_on_youtube_failure(client, monkeypatch):
+    """When yt-dlp/POT can't extract a YouTube URL, /api/extract must try
+    Cobalt and return its media instead of 502."""
+    import main as main_mod
+
+    def boom(url):
+        raise ExtractionError("extract_failed")
+
+    def cobalt(url):
+        return {"video_url": "https://cdn/cobalt.mp4", "audio_url": None,
+                "title": "Cobalt Video", "author": "Cobalt Up", "duration": 10,
+                "thumbnail": None, "width": None, "height": None,
+                "platform": "youtube", "gallery": [], "gallery_types": [],
+                "photo_urls": []}
+
+    monkeypatch.setattr(main_mod, "extract", boom)
+    monkeypatch.setattr(main_mod, "cobalt_extract", cobalt)
+    key = _os.getenv("TICKLESS_API_KEY", "")
+    headers = {"X-Tickless-Key": key} if key else {}
+    r = client.post("/api/extract", json={"url": "https://youtu.be/abc123"}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["video_url"] == "https://cdn/cobalt.mp4"
+    assert r.json()["platform"] == "youtube"
+
+
+def test_api_download_falls_back_to_cobalt_on_youtube_failure(client, monkeypatch, tmp_path):
+    """When yt-dlp can't download a YouTube URL, /api/download must fall back
+    to Cobalt and stream the file."""
+    import main as main_mod
+
+    def boom(url, dest_dir, kind="video"):
+        raise ExtractionError("extract_failed")
+
+    async def fake_cobalt(clean, dest_dir, gallery_index, noun):
+        p = tmp_path / "cobalt.mp4"
+        p.write_bytes(b"x")
+        return str(p), "Cobalt Video", "Cobalt Up"
+
+    monkeypatch.setattr(main_mod, "download_media", boom)
+    monkeypatch.setattr(main_mod, "_cobalt_media_file", fake_cobalt)
+    key = _os.getenv("TICKLESS_API_KEY", "")
+    headers = {"X-Tickless-Key": key} if key else {}
+    r = client.get("/api/download",
+                   params={"url": "https://youtu.be/abc123", "kind": "video"},
+                   headers=headers)
+    assert r.status_code == 200, r.text
+    assert "Cobalt Video" in r.headers["content-disposition"]
+    assert r.content == b"x"
+
+
+def test_health_youtube_reports_cobalt_degraded(client, monkeypatch):
+    """The YouTube health probe must report a Cobalt fallback as degraded, not
+    a hard failure, and surface the POT/plugin flags."""
+    import main as main_mod
+
+    def boom(url):
+        raise ExtractionError("extract_failed")
+
+    def cobalt(url):
+        return {"video_url": "https://cdn/cobalt.mp4", "photo_urls": []}
+
+    monkeypatch.setattr(main_mod, "extract", boom)
+    monkeypatch.setattr(main_mod, "cobalt_extract", cobalt)
+    r = client.get("/api/health/youtube")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ok_degraded"
+    assert body["yt_dlp"] is False
+    assert body["cobalt"] is True
+    assert "pot_plugin_patched" in body
+
+
 def test_cors_exposes_content_disposition():
     """Regression: "Download all" reads the filename via fetch(), which is
     subject to CORS.
@@ -1002,11 +1074,16 @@ def test_unsupported_url_maps_to_use_cobalt():
 
 
 def test_main_routes_use_cobalt_to_cobalt():
-    """/api/extract, /api/download, and /api/clip must fall back to Cobalt when
-    yt-dlp reports use_cobalt (TikTok photo posts)."""
+    """/api/extract and /api/download fall back to Cobalt for TikTok photo posts
+    (use_cobalt) and for YouTube when yt-dlp/POT fails."""
     import os as _os
     src = open(_os.path.join(_os.path.dirname(__file__), "..", "main.py")).read()
-    assert src.count('e.code != "use_cobalt"') == 3
+    # TikTok photo fallback (extract + clip) still uses the use_cobalt guard.
+    assert src.count('e.code != "use_cobalt"') >= 2
+    # YouTube now falls back to Cobalt on any yt-dlp failure, not just use_cobalt.
+    assert 'platform != "youtube"' in src
+    assert 'platform == "youtube"' in src
+    assert "_cobalt_media_file(" in src
 
 
 def test_health_cobalt_reports_down_when_sidecar_unreachable(monkeypatch):

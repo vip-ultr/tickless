@@ -352,20 +352,42 @@ YOUTUBE_HEALTHCHECK_URL = "https://www.youtube.com/shorts/6hnsy-OsrrQ"
 
 @app.get("/api/health/youtube")
 async def health_youtube():
-    """YouTube-specific probe: POT provider liveness plus a real extraction.
+    """YouTube-specific probe: POT/plugin liveness plus a real yt-dlp
+    extraction, falling back to Cobalt if yt-dlp is broken.
 
     /api/health/extract uses a TikTok URL, so it can stay green while the
-    YouTube/POT path is broken (the live failure). Returns 503 with the error
-    code and whether the local provider is up.
+    YouTube/POT path is broken (the live failure). Returns 200 when either
+    yt-dlp or Cobalt can serve the URL, 503 only when both fail, with the
+    provider/patch/cobalt flags so the cause is visible.
     """
     pot = _pot_provider_up()
+    patched = _pot_plugin_patched()
+
+    async def _cobalt_has_media() -> bool:
+        try:
+            cdata = await run_in_threadpool(cobalt_extract, YOUTUBE_HEALTHCHECK_URL)
+            return bool(cdata.get("video_url") or cdata.get("photo_urls"))
+        except Exception:
+            return False
+
     try:
-        data = extract(YOUTUBE_HEALTHCHECK_URL)
-        return {"status": "ok", "has_video": bool(data.get("video_url")), "pot_provider_up": pot}
+        data = await run_in_threadpool(extract, YOUTUBE_HEALTHCHECK_URL)
+        return {"status": "ok", "has_video": bool(data.get("video_url")), "pot_provider_up": pot,
+                "pot_plugin_patched": patched, "yt_dlp": True, "cobalt": False}
     except ExtractionError as e:
-        return JSONResponse(status_code=503, content={"status": "broken", "code": e.code, "pot_provider_up": pot})
+        if await _cobalt_has_media():
+            return {"status": "ok_degraded", "yt_dlp": False, "yt_dlp_code": e.code,
+                    "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched}
+        return JSONResponse(status_code=503, content={"status": "broken", "code": e.code,
+                                                     "pot_provider_up": pot,
+                                                     "pot_plugin_patched": patched, "cobalt": False})
     except Exception:
-        return JSONResponse(status_code=503, content={"status": "broken", "code": "extract_failed", "pot_provider_up": pot})
+        if await _cobalt_has_media():
+            return {"status": "ok_degraded", "yt_dlp": False, "yt_dlp_code": "extract_failed",
+                    "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched}
+        return JSONResponse(status_code=503, content={"status": "broken", "code": "extract_failed",
+                                                     "pot_provider_up": pot,
+                                                     "pot_plugin_patched": patched, "cobalt": False})
 
 
 @app.get("/api/health/cobalt")
@@ -420,6 +442,30 @@ def _pot_provider_up() -> bool:
         return False
 
 
+def _pot_plugin_patched() -> bool:
+    """True when the bgutil plugin files carry the compatibility patches
+    (base-url normalization + relaxed major-version check) applied by
+    patch_pot_plugin.py in the Docker image."""
+    import importlib.util
+    from pathlib import Path
+
+    for pkg in ("yt_dlp_plugins", "ytdlp_plugins"):
+        try:
+            http = importlib.util.find_spec(f"{pkg}.extractor.getpot_bgutil_http")
+            base = importlib.util.find_spec(f"{pkg}.extractor.getpot_bgutil")
+            if not http or not http.origin:
+                continue
+            http_text = Path(http.origin).read_text(encoding="utf-8", errors="ignore")
+            base_text = ""
+            if base and base.origin:
+                base_text = Path(base.origin).read_text(encoding="utf-8", errors="ignore")
+            if "_first_setting" in http_text and "major versions differ" in base_text:
+                return True
+        except Exception:
+            continue
+    return False
+
+
 @app.get("/api/health/config")
 async def health_config():
     """Config-only probe: reports whether YouTube cookies are wired up, without
@@ -437,6 +483,7 @@ async def health_config():
                 and "SAPISID" in cookie_env,
             "youtube_po_token_enabled": bool(YOUTUBE_USE_POT),
             "pot_provider_up": _pot_provider_up(),
+            "pot_plugin_patched": _pot_plugin_patched(),
             # Boolean only. Tells you whether the SDK initialised at boot,
             # without echoing the DSN (main.py never reports its value).
             "sentry_configured": SENTRY_ENABLED,
@@ -485,10 +532,21 @@ async def api_extract(
             except ExtractionError as e:
                 # TikTok photo posts (/photo/ URLs and slideshows) are not
                 # supported by yt-dlp, but our Cobalt instance returns them as
-                # a photo picker. Fall back to Cobalt instead of failing.
-                if e.code != "use_cobalt":
+                # a photo picker. YouTube can also fail on the POT/plugin path
+                # while Cobalt still has the file, so fall back there too.
+                if e.code != "use_cobalt" and platform != "youtube":
                     raise
-                data = await run_in_threadpool(cobalt_extract, url)
+                try:
+                    cobalt_data = await run_in_threadpool(cobalt_extract, url)
+                except Exception:
+                    if e.code == "use_cobalt":
+                        raise
+                    raise e from None
+                if not (cobalt_data.get("video_url") or cobalt_data.get("photo_urls")):
+                    if e.code == "use_cobalt":
+                        raise ExtractionError("use_cobalt")
+                    raise e from None
+                data = cobalt_data
     except ExtractionError as e:
         detail = ERROR_MESSAGES.get(e.code, ERROR_MESSAGES["extract_failed"])
         if platform == "instagram" and e.code in ("unsupported", "service-unsupported"):
@@ -562,10 +620,19 @@ async def api_download(
                     download_media, clean, tmpdir, kind
                 )
             except ExtractionError as e:
-                # TikTok photo post: yt-dlp cannot download it, Cobalt can.
-                if e.code != "use_cobalt":
+                # TikTok photo posts need Cobalt; YouTube can fail on the
+                # POT/plugin path while Cobalt still has the file.
+                if e.code == "use_cobalt":
+                    path, title, uploader = await _cobalt_download(platform)
+                elif platform == "youtube":
+                    try:
+                        path, title, uploader = await _cobalt_media_file(
+                            clean, tmpdir, gallery_index, "youtube"
+                        )
+                    except Exception:
+                        raise e from None
+                else:
                     raise
-                path, title, uploader = await _cobalt_download(platform)
     except HTTPException:
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise
