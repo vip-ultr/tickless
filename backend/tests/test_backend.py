@@ -437,6 +437,23 @@ def test_health_youtube_slow_reports_network_and_probe(client, monkeypatch):
     assert body["net"][0]["ok"] is True
 
 
+def test_health_youtube_verbose_returns_logs(client, monkeypatch):
+    """?verbose=1 surfaces yt-dlp's log so a live deploy can show whether the
+    POT plugin loaded and what YouTube answered."""
+    import main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "probe_extract_verbose",
+        lambda url: {"ok": False, "error": "simulated", "logs": ["[youtube] simulated line"]},
+    )
+    r = client.get("/api/health/youtube", params={"verbose": "1"})
+    assert r.status_code == 503, r.text
+    body = r.json()
+    assert body["status"] == "broken"
+    assert body["yt_dlp"]["logs"] == ["[youtube] simulated line"]
+
+
 def test_cors_exposes_content_disposition():
     """Regression: "Download all" reads the filename via fetch(), which is
     subject to CORS.

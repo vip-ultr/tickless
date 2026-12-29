@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 
 import httpx
 from extractor import (ExtractionError, download_media, extract, probe_extract,
-                       probe_extract_slow)
+                       probe_extract_slow, probe_extract_verbose)
 from cobalt_client import cobalt_extract
 from cleaner import (
     MAX_CLEAN_BYTES,
@@ -449,7 +449,7 @@ async def health_net():
 
 
 @app.get("/api/health/youtube")
-async def health_youtube(debug: bool = False, slow: bool = False):
+async def health_youtube(debug: bool = False, slow: bool = False, verbose: bool = False):
     """YouTube-specific probe: POT/plugin liveness plus a real yt-dlp
     extraction, falling back to Cobalt if yt-dlp is broken.
 
@@ -459,9 +459,13 @@ async def health_youtube(debug: bool = False, slow: bool = False):
     provider/patch flags and the Cobalt error so the cause is visible.
 
     ?debug=1 tries a few player-client/POT combinations quickly.
-    ?slow=1 adds raw host reachability checks plus a 25s/2-retry yt-dlp probe,
+    ?slow=1 adds raw host reachability checks plus a 20s/1-retry yt-dlp probe,
     which separates "YouTube is slow or unreachable from this egress" from
     "YouTube answers but blocks/limits us".
+
+    ?verbose=1 runs the default POT-enabled extraction with yt-dlp logging
+    captured, so the live log shows whether the POT plugin loaded/requested a
+    token and what the YouTube player response was.
     """
     pot = _pot_provider_up()
     patched = _pot_plugin_patched()
@@ -479,6 +483,16 @@ async def health_youtube(debug: bool = False, slow: bool = False):
             status_code=200 if ok else 503,
             content={"status": "ok" if ok else "broken", "debug": True,
                      "variants": results, "pot_provider_up": pot,
+                     "pot_plugin_patched": patched, **versions},
+        )
+
+    if verbose:
+        res = await run_in_threadpool(probe_extract_verbose, YOUTUBE_HEALTHCHECK_URL)
+        ok = bool(res.get("ok"))
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ok" if ok else "broken", "verbose": True,
+                     "yt_dlp": res, "pot_provider_up": pot,
                      "pot_plugin_patched": patched, **versions},
         )
 

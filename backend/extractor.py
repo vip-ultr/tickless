@@ -433,6 +433,53 @@ def probe_extract_slow(url: str) -> dict:
     return probe_extract(url, None, True, False, socket_timeout=20, retries=1)
 
 
+class _CollectingLogger:
+    """Minimal yt-dlp logger that keeps the last few thousand chars of output."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def _add(self, msg) -> None:
+        text = str(msg).replace("\n", " ")[:600]
+        if len(self.lines) < 400:
+            self.lines.append(text)
+
+    def debug(self, msg) -> None:
+        self._add(msg)
+
+    def info(self, msg) -> None:
+        self._add(msg)
+
+    def warning(self, msg) -> None:
+        self._add(msg)
+
+    def error(self, msg) -> None:
+        self._add(msg)
+
+
+@_protect_extractor_module
+def probe_extract_verbose(url: str) -> dict:
+    """Run the default POT-enabled extraction with logging captured.
+
+    The live failure is silent in the normal health response ("extract_failed"),
+    which is why the debug variants all looked identical. This returns the
+    yt-dlp log so a live deploy can show whether the bgutil POT plugin loaded,
+    requested a token, and what YouTube actually answered.
+    """
+    logger = _CollectingLogger()
+    opts = _yt_probe_opts(None, True, False, socket_timeout=20, retries=1)
+    opts.update({"quiet": False, "no_warnings": False, "logger": logger})
+    opts.update(_platform_cookie_opts(url))
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        return {"ok": True, "title": (info.get("title") or "")[:200],
+                "has_video": bool(_pick_best_video(info)), "logs": logger.lines[-120:]}
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:1500]}",
+                "logs": logger.lines[-150:]}
+
+
 def _pick_best_video(info: dict) -> dict | None:
     """Return the best video stream, preferring a combined video+audio format.
 
