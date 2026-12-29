@@ -437,6 +437,27 @@ def _net_probe_pair() -> list[dict]:
             _net_probe("https://www.google.com/generate_204", 8)]
 
 
+async def _slow_probes() -> tuple[list[dict], dict, dict, dict]:
+    """Reachability plus three 20s yt-dlp probes run concurrently:
+
+    - default client with POT
+    - default client with POT forced to IPv4
+    - default client without POT forced to IPv4
+
+    Concurrent so the diagnostic stays under the platform request timeout.
+    """
+    net, default, ipv4, no_pot_ipv4 = await asyncio.wait_for(
+        asyncio.gather(
+            run_in_threadpool(_net_probe_pair),
+            run_in_threadpool(probe_extract_slow, YOUTUBE_HEALTHCHECK_URL),
+            run_in_threadpool(probe_extract, YOUTUBE_HEALTHCHECK_URL, None, True, 20, 1),
+            run_in_threadpool(probe_extract, YOUTUBE_HEALTHCHECK_URL, None, False, True, 20, 1),
+        ),
+        timeout=25,
+    )
+    return net, default, ipv4, no_pot_ipv4
+
+
 @app.get("/api/health/net")
 async def health_net():
     """Raw reachability for YouTube/Google from the container, no yt-dlp.
@@ -497,26 +518,23 @@ async def health_youtube(debug: bool = False, slow: bool = False, verbose: bool 
         )
 
     if slow:
-        # Run the raw reachability checks and the longer yt-dlp probe
+        # Run the raw reachability checks and the longer yt-dlp probes
         # concurrently, with a hard cap so the platform never sees a hung
         # request (which would surface as a connection reset / 502).
         try:
-            net, res = await asyncio.wait_for(
-                asyncio.gather(
-                    run_in_threadpool(_net_probe_pair),
-                    run_in_threadpool(probe_extract_slow, YOUTUBE_HEALTHCHECK_URL),
-                ),
-                timeout=27,
-            )
+            net, default, ipv4, no_pot_ipv4 = await asyncio.wait_for(_slow_probes(), timeout=27)
         except asyncio.TimeoutError:
             net = []
-            res = {"ok": False, "error": "probe exceeded 27s"}
-        ok = bool(res.get("ok"))
+            default = {"ok": False, "error": "probe exceeded 27s"}
+            ipv4 = {"ok": False, "error": "probe exceeded 27s"}
+            no_pot_ipv4 = {"ok": False, "error": "probe exceeded 27s"}
+        variants = [default, ipv4, no_pot_ipv4]
+        ok = any(v.get("ok") for v in variants)
         return JSONResponse(
             status_code=200 if ok else 503,
             content={"status": "ok" if ok else "broken", "slow": True,
-                     "net": net, "yt_dlp": res, "pot_provider_up": pot,
-                     "pot_plugin_patched": patched, **versions},
+                     "net": net, "yt_dlp": default, "variants": variants,
+                     "pot_provider_up": pot, "pot_plugin_patched": patched, **versions},
         )
 
     async def _cobalt_check() -> tuple[bool, str | None]:

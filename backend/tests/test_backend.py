@@ -415,26 +415,25 @@ def test_health_youtube_debug_reports_variant_matrix(client, monkeypatch):
 
 
 def test_health_youtube_slow_reports_network_and_probe(client, monkeypatch):
-    """?slow=1 adds raw host reachability plus a longer-timeout yt-dlp probe,
-    so a slow/unreachable YouTube egress is distinguishable from a bot wall."""
+    """?slow=1 adds raw host reachability plus longer-timeout yt-dlp probes
+    (including an IPv4 variant), so a slow/unreachable YouTube egress or an
+    IPv6-specific problem is distinguishable from a bot wall."""
     import main as main_mod
 
-    monkeypatch.setattr(
-        main_mod,
-        "_net_probe_pair",
-        lambda: [{"url": "https://www.youtube.com/robots.txt", "ok": True, "status": 200}],
-    )
-    monkeypatch.setattr(
-        main_mod,
-        "probe_extract_slow",
-        lambda url: {"ok": True, "title": "Slow Works", "has_video": True},
-    )
+    async def fake_slow():
+        return ([{"url": "https://www.youtube.com/robots.txt", "ok": True, "status": 200}],
+                {"ok": True, "title": "Slow Works", "has_video": True},
+                {"ok": False, "error": "simulated ipv4 failure"},
+                {"ok": False, "error": "simulated no-pot ipv4 failure"})
+
+    monkeypatch.setattr(main_mod, "_slow_probes", fake_slow)
     r = client.get("/api/health/youtube", params={"slow": "1"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "ok"
     assert body["yt_dlp"]["ok"] is True
-    assert body["net"][0]["ok"] is True
+    assert len(body["variants"]) == 3
+    assert body["variants"][1]["ok"] is False
 
 
 def test_health_youtube_verbose_returns_logs(client, monkeypatch):
