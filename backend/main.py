@@ -11,6 +11,7 @@ import re
 import shutil
 import tempfile
 import unicodedata
+import asyncio
 from urllib.parse import quote
 
 from dotenv import load_dotenv
@@ -24,7 +25,8 @@ from slowapi.util import get_remote_address
 from starlette.responses import JSONResponse, StreamingResponse
 
 import httpx
-from extractor import ExtractionError, download_media, extract, probe_extract
+from extractor import (ExtractionError, download_media, extract, probe_extract,
+                       probe_extract_slow)
 from cobalt_client import cobalt_extract
 from cleaner import (
     MAX_CLEAN_BYTES,
@@ -411,8 +413,32 @@ async def _yt_probe_variants(url: str) -> list[dict]:
     return out
 
 
+def _net_probe(url: str, timeout: float = 8.0) -> dict:
+    """Cheap reachability probe for a host, used by the slow YouTube diagnostic.
+
+    Separates DNS/TCP/TLS/HTTP failures from yt-dlp-specific errors: if
+    youtube.com itself doesn't respond from the live container, the POT/plugin
+    versions are irrelevant and the fix is egress, not extraction config.
+    """
+    import urllib.request
+
+    try:
+        req = urllib.request.Request(url, method="GET",
+                                    headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read(1024)
+            return {"url": url, "ok": True, "status": resp.status}
+    except Exception as e:
+        return {"url": url, "ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
+
+
+def _net_probe_pair() -> list[dict]:
+    return [_net_probe("https://www.youtube.com/robots.txt", 8),
+            _net_probe("https://www.google.com/generate_204", 8)]
+
+
 @app.get("/api/health/youtube")
-async def health_youtube(debug: bool = False):
+async def health_youtube(debug: bool = False, slow: bool = False):
     """YouTube-specific probe: POT/plugin liveness plus a real yt-dlp
     extraction, falling back to Cobalt if yt-dlp is broken.
 
@@ -421,9 +447,10 @@ async def health_youtube(debug: bool = False):
     yt-dlp or Cobalt can serve the URL, 503 only when both fail, with the
     provider/patch flags and the Cobalt error so the cause is visible.
 
-    ?debug=1 additionally tries several player-client/POT combinations and
-    reports each result, which distinguishes a broken POT token path from an
-    egress IP that YouTube blocks. Opt-in so the daily probe stays fast.
+    ?debug=1 tries a few player-client/POT combinations quickly.
+    ?slow=1 adds raw host reachability checks plus a 25s/2-retry yt-dlp probe,
+    which separates "YouTube is slow or unreachable from this egress" from
+    "YouTube answers but blocks/limits us".
     """
     pot = _pot_provider_up()
     patched = _pot_plugin_patched()
@@ -441,6 +468,21 @@ async def health_youtube(debug: bool = False):
             status_code=200 if ok else 503,
             content={"status": "ok" if ok else "broken", "debug": True,
                      "variants": results, "pot_provider_up": pot,
+                     "pot_plugin_patched": patched, **versions},
+        )
+
+    if slow:
+        # Run the raw reachability checks and the longer yt-dlp probe
+        # concurrently so the diagnostic stays well inside request timeouts.
+        net, res = await asyncio.gather(
+            run_in_threadpool(_net_probe_pair),
+            run_in_threadpool(probe_extract_slow, YOUTUBE_HEALTHCHECK_URL),
+        )
+        ok = bool(res.get("ok"))
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ok" if ok else "broken", "slow": True,
+                     "net": net, "yt_dlp": res, "pot_provider_up": pot,
                      "pot_plugin_patched": patched, **versions},
         )
 

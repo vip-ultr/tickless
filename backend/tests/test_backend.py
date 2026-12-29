@@ -414,6 +414,29 @@ def test_health_youtube_debug_reports_variant_matrix(client, monkeypatch):
     assert "yt_dlp_version" in body and "node_version" in body
 
 
+def test_health_youtube_slow_reports_network_and_probe(client, monkeypatch):
+    """?slow=1 adds raw host reachability plus a longer-timeout yt-dlp probe,
+    so a slow/unreachable YouTube egress is distinguishable from a bot wall."""
+    import main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "_net_probe_pair",
+        lambda: [{"url": "https://www.youtube.com/robots.txt", "ok": True, "status": 200}],
+    )
+    monkeypatch.setattr(
+        main_mod,
+        "probe_extract_slow",
+        lambda url: {"ok": True, "title": "Slow Works", "has_video": True},
+    )
+    r = client.get("/api/health/youtube", params={"slow": "1"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ok"
+    assert body["yt_dlp"]["ok"] is True
+    assert body["net"][0]["ok"] is True
+
+
 def test_cors_exposes_content_disposition():
     """Regression: "Download all" reads the filename via fetch(), which is
     subject to CORS.

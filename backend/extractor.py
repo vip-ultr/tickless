@@ -372,7 +372,8 @@ if YOUTUBE_USE_POT:
 _PROBE_SOCKET_TIMEOUT = 5
 
 
-def _yt_probe_opts(client: str | None, use_pot: bool, force_ipv4: bool = False) -> dict:
+def _yt_probe_opts(client: str | None, use_pot: bool, force_ipv4: bool = False,
+                  socket_timeout: int | None = None, retries: int | None = None) -> dict:
     """yt-dlp options for one health-probe variant.
 
     `use_pot=False` drops the bgutil extractor_args entirely, which lets the
@@ -385,8 +386,8 @@ def _yt_probe_opts(client: str | None, use_pot: bool, force_ipv4: bool = False) 
         "no_warnings": True,
         "skip_download": True,
         "noplaylist": True,
-        "socket_timeout": _PROBE_SOCKET_TIMEOUT,
-        "retries": 1,
+        "socket_timeout": _PROBE_SOCKET_TIMEOUT if socket_timeout is None else socket_timeout,
+        "retries": 1 if retries is None else retries,
         "fragment_retries": 1,
     })
     if force_ipv4:
@@ -402,7 +403,8 @@ def _yt_probe_opts(client: str | None, use_pot: bool, force_ipv4: bool = False) 
 
 
 @_protect_extractor_module
-def probe_extract(url: str, client: str | None, use_pot: bool, force_ipv4: bool = False) -> dict:
+def probe_extract(url: str, client: str | None, use_pot: bool, force_ipv4: bool = False,
+                  socket_timeout: int | None = None, retries: int | None = None) -> dict:
     """Non-raising extraction probe for /api/health/youtube?debug=1.
 
     Tries the default client set with POT, a few alternate player clients with
@@ -410,7 +412,7 @@ def probe_extract(url: str, client: str | None, use_pot: bool, force_ipv4: bool 
     can reveal whether POT is failing or the IP itself is blocked.
     """
     try:
-        opts = _yt_probe_opts(client, use_pot, force_ipv4)
+        opts = _yt_probe_opts(client, use_pot, force_ipv4, socket_timeout, retries)
         opts.update(_platform_cookie_opts(url))
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -420,6 +422,15 @@ def probe_extract(url: str, client: str | None, use_pot: bool, force_ipv4: bool 
                 "has_video": bool(_pick_best_video(info))}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:600]}"}
+
+
+def probe_extract_slow(url: str) -> dict:
+    """Same as probe_extract but with a 20s socket timeout and 1 retry.
+
+    Separates "YouTube is slow/unreachable from this egress" (the live debug
+    showed 5s read timeouts) from "YouTube answers but blocks/limits us".
+    """
+    return probe_extract(url, None, True, False, socket_timeout=20, retries=1)
 
 
 def _pick_best_video(info: dict) -> dict | None:
