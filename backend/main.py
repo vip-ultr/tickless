@@ -437,6 +437,17 @@ def _net_probe_pair() -> list[dict]:
             _net_probe("https://www.google.com/generate_204", 8)]
 
 
+@app.get("/api/health/net")
+async def health_net():
+    """Raw reachability for YouTube/Google from the container, no yt-dlp.
+
+    Fast enough for the daily workflow: if youtube.com doesn't answer at all,
+    the YouTube/POT failure is egress, not extraction config.
+    """
+    net = await run_in_threadpool(_net_probe_pair)
+    return {"status": "ok" if any(c.get("ok") for c in net) else "degraded", "checks": net}
+
+
 @app.get("/api/health/youtube")
 async def health_youtube(debug: bool = False, slow: bool = False):
     """YouTube-specific probe: POT/plugin liveness plus a real yt-dlp
@@ -473,11 +484,19 @@ async def health_youtube(debug: bool = False, slow: bool = False):
 
     if slow:
         # Run the raw reachability checks and the longer yt-dlp probe
-        # concurrently so the diagnostic stays well inside request timeouts.
-        net, res = await asyncio.gather(
-            run_in_threadpool(_net_probe_pair),
-            run_in_threadpool(probe_extract_slow, YOUTUBE_HEALTHCHECK_URL),
-        )
+        # concurrently, with a hard cap so the platform never sees a hung
+        # request (which would surface as a connection reset / 502).
+        try:
+            net, res = await asyncio.wait_for(
+                asyncio.gather(
+                    run_in_threadpool(_net_probe_pair),
+                    run_in_threadpool(probe_extract_slow, YOUTUBE_HEALTHCHECK_URL),
+                ),
+                timeout=27,
+            )
+        except asyncio.TimeoutError:
+            net = []
+            res = {"ok": False, "error": "probe exceeded 27s"}
         ok = bool(res.get("ok"))
         return JSONResponse(
             status_code=200 if ok else 503,
