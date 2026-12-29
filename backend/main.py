@@ -347,6 +347,27 @@ async def health_extract():
                                                        "youtube_cookie_configured": yt_cookie_cfg})
 
 
+YOUTUBE_HEALTHCHECK_URL = "https://www.youtube.com/shorts/6hnsy-OsrrQ"
+
+
+@app.get("/api/health/youtube")
+async def health_youtube():
+    """YouTube-specific probe: POT provider liveness plus a real extraction.
+
+    /api/health/extract uses a TikTok URL, so it can stay green while the
+    YouTube/POT path is broken (the live failure). Returns 503 with the error
+    code and whether the local provider is up.
+    """
+    pot = _pot_provider_up()
+    try:
+        data = extract(YOUTUBE_HEALTHCHECK_URL)
+        return {"status": "ok", "has_video": bool(data.get("video_url")), "pot_provider_up": pot}
+    except ExtractionError as e:
+        return JSONResponse(status_code=503, content={"status": "broken", "code": e.code, "pot_provider_up": pot})
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "broken", "code": "extract_failed", "pot_provider_up": pot})
+
+
 @app.get("/api/health/cobalt")
 async def health_cobalt():
     """Liveness probe for the Cobalt SIDECAR (loopback, same container).
@@ -388,6 +409,17 @@ async def health_cobalt():
         )
 
 
+def _pot_provider_up() -> bool:
+    """Liveness for the local bgutil-pot HTTP server (127.0.0.1:4416)."""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:4416/ping", timeout=3) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
 @app.get("/api/health/config")
 async def health_config():
     """Config-only probe: reports whether YouTube cookies are wired up, without
@@ -404,6 +436,7 @@ async def health_config():
                 and cookie_env.strip().startswith("# Netscape")
                 and "SAPISID" in cookie_env,
             "youtube_po_token_enabled": bool(YOUTUBE_USE_POT),
+            "pot_provider_up": _pot_provider_up(),
             # Boolean only. Tells you whether the SDK initialised at boot,
             # without echoing the DSN (main.py never reports its value).
             "sentry_configured": SENTRY_ENABLED,

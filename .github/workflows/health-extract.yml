@@ -8,10 +8,11 @@ name: health-extract
 # that the product's core still works: TikTok rotating a signature would break
 # every download and every liveness probe would stay green.
 #
-# This calls /api/health/extract, which runs a real extraction against
-# HEALTHCHECK_URL (a known-good TikTok link) and returns 503 with an error code
-# when extraction is broken. It is a single request per day rather than part of
-# the 10-minute loop because it costs a real yt-dlp run every time.
+# This calls /api/health/extract (TikTok) and /api/health/youtube
+# (a real YouTube extraction plus the local POT-provider ping) so a YouTube
+# or POT-token regression can't hide behind a green TikTok check. It is a
+# single request per day rather than part of the 10-minute loop because it
+# costs a real yt-dlp run every time.
 #
 # Timing: 08:07 UTC, deliberately INSIDE the 08:00-21:59 UTC keep-warm window, so
 # it reuses a boot that is happening anyway and adds no Render instance-hours to
@@ -38,4 +39,13 @@ jobs:
           head -c 500 /tmp/body || true
           echo
           echo "::notice::extract health returned $code"
+          test "$code" = "200"
+      - name: Run a real YouTube extraction
+        run: |
+          code=$(curl -s -o /tmp/body-yt -m 120 -w '%{http_code}' \
+            https://tickless.onrender.com/api/health/youtube)
+          echo "HTTP $code"
+          head -c 500 /tmp/body-yt || true
+          echo
+          echo "::notice::youtube health returned $code"
           test "$code" = "200"
