@@ -358,36 +358,42 @@ async def health_youtube():
     /api/health/extract uses a TikTok URL, so it can stay green while the
     YouTube/POT path is broken (the live failure). Returns 200 when either
     yt-dlp or Cobalt can serve the URL, 503 only when both fail, with the
-    provider/patch/cobalt flags so the cause is visible.
+    provider/patch flags and the Cobalt error so the cause is visible.
     """
     pot = _pot_provider_up()
     patched = _pot_plugin_patched()
 
-    async def _cobalt_has_media() -> bool:
+    async def _cobalt_check() -> tuple[bool, str | None]:
         try:
             cdata = await run_in_threadpool(cobalt_extract, YOUTUBE_HEALTHCHECK_URL)
-            return bool(cdata.get("video_url") or cdata.get("photo_urls"))
-        except Exception:
-            return False
+            if cdata.get("video_url") or cdata.get("photo_urls"):
+                return True, None
+            return False, "no_media"
+        except Exception as e:
+            return False, f"{type(e).__name__}: {str(e)[:300]}"
 
     try:
         data = await run_in_threadpool(extract, YOUTUBE_HEALTHCHECK_URL)
         return {"status": "ok", "has_video": bool(data.get("video_url")), "pot_provider_up": pot,
                 "pot_plugin_patched": patched, "yt_dlp": True, "cobalt": False}
     except ExtractionError as e:
-        if await _cobalt_has_media():
+        ok, err = await _cobalt_check()
+        if ok:
             return {"status": "ok_degraded", "yt_dlp": False, "yt_dlp_code": e.code,
                     "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched}
         return JSONResponse(status_code=503, content={"status": "broken", "code": e.code,
                                                      "pot_provider_up": pot,
-                                                     "pot_plugin_patched": patched, "cobalt": False})
+                                                     "pot_plugin_patched": patched,
+                                                     "cobalt": False, "cobalt_error": err})
     except Exception:
-        if await _cobalt_has_media():
+        ok, err = await _cobalt_check()
+        if ok:
             return {"status": "ok_degraded", "yt_dlp": False, "yt_dlp_code": "extract_failed",
                     "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched}
         return JSONResponse(status_code=503, content={"status": "broken", "code": "extract_failed",
                                                      "pot_provider_up": pot,
-                                                     "pot_plugin_patched": patched, "cobalt": False})
+                                                     "pot_plugin_patched": patched,
+                                                     "cobalt": False, "cobalt_error": err})
 
 
 @app.get("/api/health/cobalt")
