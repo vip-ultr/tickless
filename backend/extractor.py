@@ -369,6 +369,54 @@ if YOUTUBE_USE_POT:
     }
 
 
+_PROBE_SOCKET_TIMEOUT = 8
+
+
+def _yt_probe_opts(client: str | None, use_pot: bool) -> dict:
+    """yt-dlp options for one health-probe variant.
+
+    `use_pot=False` drops the bgutil extractor_args entirely, which lets the
+    probe distinguish "POT token path is broken" from "YouTube is blocking
+    this egress IP" (the live failure: both yt-dlp and Cobalt fail).
+    """
+    opts = {k: v for k, v in _YDL_OPTS.items() if k not in ("extractor_args", "skip_download")}
+    opts.update({
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "socket_timeout": _PROBE_SOCKET_TIMEOUT,
+        "retries": 1,
+        "fragment_retries": 1,
+    })
+    if use_pot:
+        opts["extractor_args"] = {"youtubepot-bgutilhttp": {"base_url": POT_PROVIDER_URL}}
+    if client:
+        opts.setdefault("extractor_args", {})["youtube"] = {"player_client": [client]}
+    return opts
+
+
+@_protect_extractor_module
+def probe_extract(url: str, client: str | None, use_pot: bool) -> dict:
+    """Non-raising extraction probe for /api/health/youtube?debug=1.
+
+    Tries the default client set with POT, a few alternate player clients with
+    POT, and the same without POT. Returns per-variant results so a live deploy
+    can reveal whether POT is failing or the IP itself is blocked.
+    """
+    try:
+        opts = _yt_probe_opts(client, use_pot)
+        opts.update(_platform_cookie_opts(url))
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if not info:
+            return {"ok": False, "error": "empty info"}
+        return {"ok": True, "title": (info.get("title") or "")[:200],
+                "has_video": bool(_pick_best_video(info))}
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:600]}"}
+
+
 def _pick_best_video(info: dict) -> dict | None:
     """Return the best video stream, preferring a combined video+audio format.
 

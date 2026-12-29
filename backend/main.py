@@ -24,7 +24,7 @@ from slowapi.util import get_remote_address
 from starlette.responses import JSONResponse, StreamingResponse
 
 import httpx
-from extractor import ExtractionError, download_media, extract
+from extractor import ExtractionError, download_media, extract, probe_extract
 from cobalt_client import cobalt_extract
 from cleaner import (
     MAX_CLEAN_BYTES,
@@ -350,8 +350,70 @@ async def health_extract():
 YOUTUBE_HEALTHCHECK_URL = "https://www.youtube.com/shorts/6hnsy-OsrrQ"
 
 
+def _yt_dlp_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("yt-dlp")
+    except Exception:
+        return "unknown"
+
+
+def _node_version() -> str:
+    import subprocess
+
+    try:
+        out = subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _pot_server_version() -> str:
+    import json as _json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:4416/ping", timeout=2) as resp:
+            body = _json.loads(resp.read().decode("utf-8", "replace"))
+        return str(body.get("version") or "unknown")
+    except Exception:
+        return "unknown"
+
+
+def _plugin_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        for pkg in ("bgutil-ytdlp-pot-provider", "ytdlp-pot-provider"):
+            try:
+                return version(pkg)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return "unknown"
+
+
+_YT_PROBE_VARIANTS = (
+    ("default+pot", None, True),
+    ("tv+pot", "tv", True),
+    ("android+pot", "android", True),
+    ("web+pot", "web", True),
+    ("default-no-pot", None, False),
+)
+
+
+async def _yt_probe_variants(url: str) -> list[dict]:
+    out = []
+    for name, client, use_pot in _YT_PROBE_VARIANTS:
+        res = await run_in_threadpool(probe_extract, url, client, use_pot)
+        out.append({"name": name, "player_client": client, "pot": use_pot, **res})
+    return out
+
+
 @app.get("/api/health/youtube")
-async def health_youtube():
+async def health_youtube(debug: bool = False):
     """YouTube-specific probe: POT/plugin liveness plus a real yt-dlp
     extraction, falling back to Cobalt if yt-dlp is broken.
 
@@ -359,9 +421,29 @@ async def health_youtube():
     YouTube/POT path is broken (the live failure). Returns 200 when either
     yt-dlp or Cobalt can serve the URL, 503 only when both fail, with the
     provider/patch flags and the Cobalt error so the cause is visible.
+
+    ?debug=1 additionally tries several player-client/POT combinations and
+    reports each result, which distinguishes a broken POT token path from an
+    egress IP that YouTube blocks. Opt-in so the daily probe stays fast.
     """
     pot = _pot_provider_up()
     patched = _pot_plugin_patched()
+    versions = {
+        "yt_dlp_version": _yt_dlp_version(),
+        "node_version": _node_version(),
+        "pot_server_version": _pot_server_version(),
+        "pot_plugin_version": _plugin_version(),
+    }
+
+    if debug:
+        results = await _yt_probe_variants(YOUTUBE_HEALTHCHECK_URL)
+        ok = any(v.get("ok") for v in results)
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ok" if ok else "broken", "debug": True,
+                     "variants": results, "pot_provider_up": pot,
+                     "pot_plugin_patched": patched, **versions},
+        )
 
     async def _cobalt_check() -> tuple[bool, str | None]:
         try:
@@ -375,25 +457,25 @@ async def health_youtube():
     try:
         data = await run_in_threadpool(extract, YOUTUBE_HEALTHCHECK_URL)
         return {"status": "ok", "has_video": bool(data.get("video_url")), "pot_provider_up": pot,
-                "pot_plugin_patched": patched, "yt_dlp": True, "cobalt": False}
+                "pot_plugin_patched": patched, "yt_dlp": True, "cobalt": False, **versions}
     except ExtractionError as e:
         ok, err = await _cobalt_check()
         if ok:
             return {"status": "ok_degraded", "yt_dlp": False, "yt_dlp_code": e.code,
-                    "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched}
+                    "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched, **versions}
         return JSONResponse(status_code=503, content={"status": "broken", "code": e.code,
                                                      "pot_provider_up": pot,
                                                      "pot_plugin_patched": patched,
-                                                     "cobalt": False, "cobalt_error": err})
+                                                     "cobalt": False, "cobalt_error": err, **versions})
     except Exception:
         ok, err = await _cobalt_check()
         if ok:
             return {"status": "ok_degraded", "yt_dlp": False, "yt_dlp_code": "extract_failed",
-                    "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched}
+                    "cobalt": True, "pot_provider_up": pot, "pot_plugin_patched": patched, **versions}
         return JSONResponse(status_code=503, content={"status": "broken", "code": "extract_failed",
                                                      "pot_provider_up": pot,
                                                      "pot_plugin_patched": patched,
-                                                     "cobalt": False, "cobalt_error": err})
+                                                     "cobalt": False, "cobalt_error": err, **versions})
 
 
 @app.get("/api/health/cobalt")

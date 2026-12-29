@@ -392,6 +392,28 @@ def test_health_youtube_reports_cobalt_degraded(client, monkeypatch):
     assert "pot_plugin_patched" in body
 
 
+def test_health_youtube_debug_reports_variant_matrix(client, monkeypatch):
+    """?debug=1 tries several player-client/POT combinations so a live deploy
+    can distinguish a broken POT token path from an IP YouTube blocks."""
+    import main as main_mod
+
+    def fake_probe(url, client, use_pot):
+        ok = client == "tv" and use_pot
+        return {"ok": ok, "title": "TV Works" if ok else None, "has_video": ok,
+                "error": None if ok else "ExtractionError: simulated failure"}
+
+    monkeypatch.setattr(main_mod, "probe_extract", fake_probe)
+    r = client.get("/api/health/youtube", params={"debug": "1"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ok"
+    by_name = {v["name"]: v for v in body["variants"]}
+    assert by_name["tv+pot"]["ok"] is True
+    assert by_name["default+pot"]["ok"] is False
+    assert by_name["default-no-pot"]["ok"] is False
+    assert "yt_dlp_version" in body and "node_version" in body
+
+
 def test_cors_exposes_content_disposition():
     """Regression: "Download all" reads the filename via fetch(), which is
     subject to CORS.
