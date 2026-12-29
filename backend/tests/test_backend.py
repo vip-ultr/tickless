@@ -181,6 +181,35 @@ def test_download_media_returns_path_on_success(monkeypatch, tmp_path):
     assert uploader == "Test Uploader"
 
 
+def test_extractor_module_guard_restores_after_ytdlp_rebind():
+    """yt-dlp's POT plugin loader rebinds sys.modules['extractor'] to
+    ytdlp_plugins.extractor after an extraction (reproduced live: it breaks
+    /api/health/config with ImportError). The guard must restore the local
+    module around yt-dlp work, including when the rebind happens mid-call."""
+    import sys
+    import types
+
+    import extractor as ext
+
+    # Simulate yt-dlp's plugin loader rebinding sys.modules["extractor"] to
+    # the installed ytdlp_plugins.extractor shim after an extraction.
+    plugin = types.ModuleType("ytdlp_plugins.extractor")
+    sys.modules["ytdlp_plugins.extractor"] = plugin
+    sys.modules["extractor"] = plugin
+    assert sys.modules["extractor"] is not ext._LOCAL_EXTRACTOR
+
+    @ext._protect_extractor_module
+    def _simulate_ytdlp_call():
+        # What yt-dlp's plugin loader does after a extraction.
+        sys.modules["extractor"] = plugin
+        raise RuntimeError("simulate rebind")
+
+    with pytest.raises(RuntimeError):
+        _simulate_ytdlp_call()
+    assert sys.modules["extractor"] is ext._LOCAL_EXTRACTOR
+    from extractor import YOUTUBE_COOKIE  # noqa: F401
+
+
 # ---- download filename builder ----
 from main import build_download_filename
 

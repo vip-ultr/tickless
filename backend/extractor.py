@@ -1,7 +1,9 @@
 """Media extraction via yt-dlp. Returns clean (no-watermark) media metadata."""
+import functools
 import importlib.util
 import os
 import shutil
+import sys
 import tempfile
 
 import yt_dlp
@@ -193,6 +195,43 @@ def _try_yt_player_client(url: str, client: str) -> bool:
         return False
 
 
+# yt-dlp's POT plugin loader rebinds sys.modules["extractor"] to the
+# installed ytdlp_plugins.extractor package after an extraction (reproduced
+# live: the next /api/health/config dies with ImportError: cannot import
+# name 'YOUTUBE_COOKIE' from 'extractor'). The test suite hides this with
+# conftest.py; the live server needs the same protection. Restore the local
+# module before/after every yt-dlp operation and intercept imports.
+_LOCAL_EXTRACTOR = sys.modules[__name__]
+
+
+class _LocalExtractorFinder:
+    def find_spec(self, name, path, target=None):  # noqa: A002
+        if name != "extractor":
+            return None
+        return importlib.util.spec_from_file_location("extractor", __file__)
+
+
+sys.meta_path.insert(0, _LocalExtractorFinder())
+
+
+def _restore_local_extractor() -> None:
+    if sys.modules.get("extractor") is not _LOCAL_EXTRACTOR:
+        sys.modules["extractor"] = _LOCAL_EXTRACTOR
+
+
+def _protect_extractor_module(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        _restore_local_extractor()
+        try:
+            return func(*args, **kwargs)
+        finally:
+            _restore_local_extractor()
+
+    return wrapper
+
+
+@_protect_extractor_module
 def extract_raw(url: str) -> dict:
     """Full yt-dlp info dict (includes http_headers needed to fetch the CDN URL)."""
     opts = {
@@ -210,6 +249,7 @@ def _is_youtube_url(url: str) -> bool:
     return any(h in u for h in ("youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com"))
 
 
+@_protect_extractor_module
 def download_media(url: str, dest_dir: str, kind: str = "video") -> tuple[str, str, str]:
     """Download the clean media server-side via yt-dlp (it handles TikTok's
     CDN auth/headers correctly, unlike a plain HTTP client).
@@ -397,6 +437,7 @@ def _pick_h264_pair(info: dict) -> tuple[dict | None, dict | None]:
     return videos[0], (pool[0] if pool else None)
 
 
+@_protect_extractor_module
 def extract(url: str) -> dict:
     """Extract clean media info. Raises ExtractionError with a code on failure."""
     opts_base = {**_YDL_OPTS, **_platform_cookie_opts(url)}
