@@ -397,7 +397,6 @@ def _plugin_version() -> str:
 
 _YT_PROBE_VARIANTS = (
     ("default+pot", None, True, False),
-    ("tv+pot", "tv", True, False),
     ("default-no-pot", None, False, False),
     ("default+pot-ipv4", None, True, True),
 )

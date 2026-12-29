@@ -398,8 +398,8 @@ def test_health_youtube_debug_reports_variant_matrix(client, monkeypatch):
     import main as main_mod
 
     def fake_probe(url, client, use_pot, force_ipv4=False):
-        ok = client == "tv" and use_pot
-        return {"ok": ok, "title": "TV Works" if ok else None, "has_video": ok,
+        ok = bool(force_ipv4 and use_pot and client is None)
+        return {"ok": ok, "title": "IPv4 Works" if ok else None, "has_video": ok,
                 "error": None if ok else "ExtractionError: simulated failure"}
 
     monkeypatch.setattr(main_mod, "probe_extract", fake_probe)
@@ -408,9 +408,9 @@ def test_health_youtube_debug_reports_variant_matrix(client, monkeypatch):
     body = r.json()
     assert body["status"] == "ok"
     by_name = {v["name"]: v for v in body["variants"]}
-    assert by_name["tv+pot"]["ok"] is True
     assert by_name["default+pot"]["ok"] is False
     assert by_name["default-no-pot"]["ok"] is False
+    assert by_name["default+pot-ipv4"]["ok"] is True
     assert "yt_dlp_version" in body and "node_version" in body
 
 
