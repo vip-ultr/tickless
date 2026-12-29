@@ -396,19 +396,19 @@ def _plugin_version() -> str:
 
 
 _YT_PROBE_VARIANTS = (
-    ("default+pot", None, True),
-    ("tv+pot", "tv", True),
-    ("android+pot", "android", True),
-    ("web+pot", "web", True),
-    ("default-no-pot", None, False),
+    ("default+pot", None, True, False),
+    ("tv+pot", "tv", True, False),
+    ("default-no-pot", None, False, False),
+    ("default+pot-ipv4", None, True, True),
 )
 
 
 async def _yt_probe_variants(url: str) -> list[dict]:
     out = []
-    for name, client, use_pot in _YT_PROBE_VARIANTS:
-        res = await run_in_threadpool(probe_extract, url, client, use_pot)
-        out.append({"name": name, "player_client": client, "pot": use_pot, **res})
+    for name, client, use_pot, force_ipv4 in _YT_PROBE_VARIANTS:
+        res = await run_in_threadpool(probe_extract, url, client, use_pot, force_ipv4)
+        out.append({"name": name, "player_client": client, "pot": use_pot,
+                    "force_ipv4": force_ipv4, **res})
     return out
 
 

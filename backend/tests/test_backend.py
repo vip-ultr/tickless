@@ -397,7 +397,7 @@ def test_health_youtube_debug_reports_variant_matrix(client, monkeypatch):
     can distinguish a broken POT token path from an IP YouTube blocks."""
     import main as main_mod
 
-    def fake_probe(url, client, use_pot):
+    def fake_probe(url, client, use_pot, force_ipv4=False):
         ok = client == "tv" and use_pot
         return {"ok": ok, "title": "TV Works" if ok else None, "has_video": ok,
                 "error": None if ok else "ExtractionError: simulated failure"}

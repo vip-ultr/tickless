@@ -369,10 +369,10 @@ if YOUTUBE_USE_POT:
     }
 
 
-_PROBE_SOCKET_TIMEOUT = 8
+_PROBE_SOCKET_TIMEOUT = 5
 
 
-def _yt_probe_opts(client: str | None, use_pot: bool) -> dict:
+def _yt_probe_opts(client: str | None, use_pot: bool, force_ipv4: bool = False) -> dict:
     """yt-dlp options for one health-probe variant.
 
     `use_pot=False` drops the bgutil extractor_args entirely, which lets the
@@ -389,6 +389,11 @@ def _yt_probe_opts(client: str | None, use_pot: bool) -> dict:
         "retries": 1,
         "fragment_retries": 1,
     })
+    if force_ipv4:
+        # Some container images have a broken/missing IPv6 route; Node/yt-dlp
+        # can then stall on AAAA records while IPv4 works. Opt-in per probe
+        # variant so the health check can tell the two apart.
+        opts["force_ipv4"] = True
     if use_pot:
         opts["extractor_args"] = {"youtubepot-bgutilhttp": {"base_url": POT_PROVIDER_URL}}
     if client:
@@ -397,7 +402,7 @@ def _yt_probe_opts(client: str | None, use_pot: bool) -> dict:
 
 
 @_protect_extractor_module
-def probe_extract(url: str, client: str | None, use_pot: bool) -> dict:
+def probe_extract(url: str, client: str | None, use_pot: bool, force_ipv4: bool = False) -> dict:
     """Non-raising extraction probe for /api/health/youtube?debug=1.
 
     Tries the default client set with POT, a few alternate player clients with
@@ -405,7 +410,7 @@ def probe_extract(url: str, client: str | None, use_pot: bool) -> dict:
     can reveal whether POT is failing or the IP itself is blocked.
     """
     try:
-        opts = _yt_probe_opts(client, use_pot)
+        opts = _yt_probe_opts(client, use_pot, force_ipv4)
         opts.update(_platform_cookie_opts(url))
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
