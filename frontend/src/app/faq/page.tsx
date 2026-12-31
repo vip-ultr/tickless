@@ -49,6 +49,22 @@ const FAQS = [
     a: "Yes. Paste a TikTok or Instagram photo post link and every image shows up as its own item. Save one at a time, or hit Select all to stage every image and then Download to get the whole set.",
   },
   {
+    q: "Can I make a caption for my own video?",
+    a: "Yes. Upload a video (MP4, MOV, WebM, or MKV) up to 250 MB and 30 minutes. Caption generation is English-only for now, and link mode is not available yet.",
+  },
+  {
+    q: "What if my video has little speech?",
+    a: "The tool will ask you to choose up to 3 frames. It reads what is visible and combines that with the transcript when there is enough of one. You can also choose to use the transcript only when it has enough words.",
+  },
+  {
+    q: "Does the caption tool cost money?",
+    a: "It is free to use while the AI provider&apos;s free tier covers it. If those limits are reached you will see a message and can try again later. We do not add a paid step without your approval.",
+  },
+  {
+    q: "Are my videos kept by the caption tool?",
+    a: "No. The caption tool does not use accounts or keep history. Uploads and results are temporary: the file is removed when the job finishes or within an hour, and results live in memory for up to an hour.",
+  },
+  {
     q: "Is this legal?",
     a: "Tickless is a tool. Download content you own or have permission to use, and respect the rights of creators. See the Copyright page for details.",
   },

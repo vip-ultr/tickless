@@ -46,5 +46,6 @@ services:
         value: http://127.0.0.1:9000
       - key: API_URL
         value: http://127.0.0.1:9000/
-      # Secrets (TICKLESS_API_KEY, IG_SESSIONID, YOUTUBE_COOKIES...) stay
-      # configured in the Render dashboard, not here.
+      # Secrets (TICKLESS_API_KEY, GROQ_API_KEY, IG_SESSIONID, YOUTUBE_COOKIES...)
+      # stay configured in the Render dashboard, not here. GROQ_API_KEY powers
+      # the optional /caption tool; without it the rest of the app is unaffected.

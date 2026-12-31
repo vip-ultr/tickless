@@ -43,6 +43,18 @@ export default function TermsPage() {
         access, you use Tickless at your own risk.
       </p>
 
+      <h2 className="mt-6 text-base font-semibold tx">Caption tool</h2>
+      <p>
+        The caption tool uses automatic speech recognition and a language model to produce
+        transcripts and captions. It is provided as is and may contain errors, omissions, or
+        inaccurate wording. You are responsible for reviewing and approving any caption before
+        you use it, and for any rights, claims, or platform rules associated with your content
+        and caption. Caption generation is upload-only, is limited to English, and is capped at
+        250 MB and 30 minutes per video. Jobs are temporary: we keep no account history, and
+        a job may be lost if the service restarts. We may limit, pause, or stop caption
+        generation at any time, including when an AI provider&apos;s free limits are reached.
+      </p>
+
       <h2 className="mt-6 text-base font-semibold tx">Intellectual property</h2>
       <p>
         Tickless does not host any videos. All content remains on the source platform&apos;s

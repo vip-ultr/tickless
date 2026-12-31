@@ -14,6 +14,7 @@ export const ADS_EMAIL = "ads@tickless.app";
 
 export const NAV_LINKS = [
   { href: "/", label: "Home" },
+  { href: "/caption", label: "Caption" },
   { href: "/faq", label: "FAQ" },
   { href: "/about", label: "About" },
 ] as const;

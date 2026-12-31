@@ -20,6 +20,8 @@ python-multipart==0.0.32
 mutagen==1.48.1
 supabase==2.31.0
 pyjwt==2.13.0
+# Caption tool: Groq-hosted ASR (Whisper), vision (Qwen) and LLM (GPT-OSS).
+groq>=0.10.0
 # Error tracking (see the SENTRY_DSN block in main.py). Inert until a DSN is
 # provided, so nothing changes until one is set in the Render dashboard.
 sentry-sdk[fastapi]==2.70.0

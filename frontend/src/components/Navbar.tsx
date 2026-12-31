@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Menu, X, Home, Info, Scissors, ShieldCheck } from "lucide-react";
+import { Menu, X, Home, Info, Scissors, Captions, ShieldCheck } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Wordmark } from "./Wordmark";
 
 const SHEET_LINKS = [
   { href: "/", label: "Home", desc: "Paste a link, get the clean video", icon: Home },
   { href: "/clip", label: "Clip", desc: "Trim a video into clips", icon: Scissors },
+  { href: "/caption", label: "Caption", desc: "Turn speech into a caption", icon: Captions },
   { href: "/clean", label: "Clean", desc: "Strip AI tags from a file", icon: ShieldCheck },
   { href: "/about", label: "About", desc: "What Tickless is and who builds it", icon: Info },
 ];
@@ -38,7 +39,7 @@ export function Navbar() {
         <Wordmark className="text-xl" />
 
         {/* Desktop links */}
-        <div className="hidden items-center gap-8 md:flex">
+        <div className="hidden items-center gap-6 md:flex">
           {SHEET_LINKS.map((l) => (
             <Link
               key={l.href}

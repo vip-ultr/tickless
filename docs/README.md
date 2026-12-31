@@ -2,7 +2,7 @@
 
 Planning, content and strategy documents for Tickless.
 
-**Last updated:** 2026-09-29
+**Last updated:** 2026-12-31
 
 These were written before the build and have been kept current with it. The
 product is live and at **1.0.0** (2026-09-26). Anything describing *what*
@@ -19,6 +19,7 @@ locked decisions were, and what to do next.
 | [instagram-plan.md](./instagram-plan.md) | The multi-platform plan: platform registry, validation, download counters, copy sweep. | **Shipped.** Superseded in three places, flagged inline. | 2026-07-28 | 2026-09-27 |
 | [clip-feature-plan.md](./clip-feature-plan.md) | The `/clip` feature: decisions, backend shape, frontend zones, verification, post-launch bug fixes. | **Shipped** in v0.5.0 (2026-08-13). | 2026-08-11 | 2026-09-27 |
 | [clean-feature-plan.md](./clean-feature-plan.md) | The `/clean` feature: AI metadata stripping, the ExifTool traps it was built around, format matrix, legal framing, verification. | **Built, not yet shipped.** | 2026-09-29 | 2026-09-29 |
+| [caption-tool-plan.md](./caption-tool-plan.md) | The `/caption` feature: real ASR + LLM with free Groq models, frame selection for low-speech videos, length/tone/hashtag options, async/temp-only design, API/file inventory, privacy updates, build phases. | **Built** and locally verified 2026-12-31 (pre-build plan retained as a record; not deployed). | 2026-12-31 | 2026-12-31 |
 | [growth-strategy.md](./growth-strategy.md) | Search and AI discoverability: market teardown, on-page SEO, GEO/AEO, seeding, MCP integration, risks, timeline. | **Strategy, partly executed.** Read "Where this stands" first; the custom domain is still the blocking decision. | 2026-07-28 | 2026-09-27 |
 | [legal-posture.md](./legal-posture.md) | Founder-level risk posture: platform enforcement vs litigation, data and privacy, rights-holder process, jurisdiction, pitch framing. | **Current.** Companion to the shipped `/terms`, `/privacy`, `/copyright` and `/dmca` pages. | 2026-08-01 | 2026-09-27 |
 

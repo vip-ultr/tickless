@@ -45,6 +45,19 @@ from clipper import (
     ffprobe_duration,
 )
 import clipper
+from caption import (
+    CAPTION_ASR_MODEL,
+    CAPTION_LLM_MODEL,
+    CAPTION_VISION_MODEL,
+    CaptionError,
+    CaptionFramesRequest,
+    CaptionJobRequest,
+    caption_manager,
+    create_caption_job,
+    get_caption_job,
+    save_caption_upload,
+    submit_caption_frames,
+)
 import secrets
 
 load_dotenv()
@@ -150,6 +163,19 @@ def _start_clip_cleanup_sweep():
 
     t = threading.Thread(target=_sweep_loop, daemon=True)
     t.start()
+
+
+@app.on_event("startup")
+def _start_caption_manager():
+    """Start the in-memory caption job workers/sweeper.
+
+    If Groq is not configured yet, caption jobs fail with a clean config error;
+    the rest of the API is unaffected.
+    """
+    try:
+        caption_manager.start()
+    except Exception:
+        logging.exception("caption manager startup failed")
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -667,9 +693,30 @@ async def health_config():
             # Boolean only. Tells you whether the SDK initialised at boot,
             # without echoing the DSN (main.py never reports its value).
             "sentry_configured": SENTRY_ENABLED,
+            "caption_groq_configured": bool(os.getenv("GROQ_API_KEY", "").strip()),
+            "caption_models": {
+                "asr": CAPTION_ASR_MODEL,
+                "llm": CAPTION_LLM_MODEL,
+                "vision": CAPTION_VISION_MODEL,
+            },
         }
     except Exception as e:  # never 500 the diagnostic
         return JSONResponse(status_code=200, content={"error": f"{type(e).__name__}: {e}"})
+
+
+@app.get("/api/health/caption")
+async def health_caption():
+    """Caption tool config (no paid inference call)."""
+    configured = bool(os.getenv("GROQ_API_KEY", "").strip())
+    return {
+        "status": "ok" if configured else "not_configured",
+        "groq_configured": configured,
+        "models": {
+            "asr": CAPTION_ASR_MODEL,
+            "llm": CAPTION_LLM_MODEL,
+            "vision": CAPTION_VISION_MODEL,
+        },
+    }
 
 
 @app.post("/api/extract")
@@ -1132,6 +1179,68 @@ def _clean_output_name(original: str, ext: str) -> str:
     # "tickless-clean-clean.jpg".
     stem = stem[:80] or "tickless"
     return f"{stem}-clean.{ext}"
+
+
+# ---------------------------------------------------------------------------
+# Caption tool (upload -> transcript -> optional frames -> caption)
+# ---------------------------------------------------------------------------
+
+@app.post("/api/caption/upload")
+@limiter.limit("10/minute")
+async def api_caption_upload(
+    request: Request,
+    file: UploadFile = File(...),
+    x_tickless_key: str | None = Header(default=None),
+):
+    _require_key(x_tickless_key)
+    try:
+        return await save_caption_upload(file)
+    except CaptionError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+
+
+@app.post("/api/caption/jobs")
+@limiter.limit("5/minute")
+async def api_caption_create_job(
+    body: CaptionJobRequest,
+    request: Request,
+    x_tickless_key: str | None = Header(default=None),
+):
+    _require_key(x_tickless_key)
+    try:
+        job = create_caption_job(body)
+        return JSONResponse(status_code=202, content={
+            "job_id": job.id,
+            "status": job.status,
+            "stage": job.stage,
+        })
+    except CaptionError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+
+
+@app.get("/api/caption/jobs/{job_id}")
+async def api_caption_job(
+    job_id: str,
+    x_tickless_key: str | None = Header(default=None),
+):
+    _require_key(x_tickless_key)
+    payload = get_caption_job(job_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Caption job not found.")
+    return payload
+
+
+@app.post("/api/caption/jobs/{job_id}/frames")
+async def api_caption_frames(
+    job_id: str,
+    body: CaptionFramesRequest,
+    x_tickless_key: str | None = Header(default=None),
+):
+    _require_key(x_tickless_key)
+    try:
+        return submit_caption_frames(job_id, body.frame_indices, body.transcript_only) or {}
+    except CaptionError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @limiter.limit("10/minute")

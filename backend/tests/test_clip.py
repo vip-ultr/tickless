@@ -1,8 +1,9 @@
 """Tests for the clip feature (manual trim + audio-only).
 
 ffmpeg is only present in the deployed image, not on every dev box, so the
-real trim/stream tests are guarded by ffmpeg availability and SKIP locally.
-The validation + API-shape tests run everywhere.
+real trim/stream tests are guarded by ffmpeg availability (and by libx264 for
+the H.264 re-encode) and SKIP locally. The validation + API-shape tests run
+everywhere. The deploy image has ffmpeg with libx264, so those tests run there.
 """
 import os
 import shutil
@@ -15,19 +16,47 @@ import clipper
 HAS_FFMPEG = clipper.ffmpeg_path() is not None
 
 
+def _has_encoder(name: str) -> bool:
+    if not HAS_FFMPEG:
+        return False
+    import subprocess
+
+    r = subprocess.run(
+        [clipper.ffmpeg_path(), "-hide_banner", "-encoders"],
+        capture_output=True,
+        text=True,
+    )
+    return name in r.stdout
+
+
+HAS_LIBX264 = _has_encoder("libx264")
+
+
 def _make_fake_video(path: str, seconds: float = 3.0):
     """Create a tiny real mp4 via ffmpeg if available, else skip the caller."""
     if not HAS_FFMPEG:
         pytest.skip("ffmpeg not installed in this environment")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     import subprocess
-    cmd = [
+    base = [
         clipper.ffmpeg_path(),
         "-f", "lavfi", "-i", "testsrc=duration=%.1f:size=320x240:rate=10" % seconds,
         "-f", "lavfi", "-i", "sine=frequency=440:duration=%.1f" % seconds,
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-y", path,
     ]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    # Some minimal ffmpeg builds (e.g. this dev box) ship no libx264. Fall
+    # back to mpeg4 so the test still produces a playable mp4; the Docker
+    # image has libx264 and uses the preferred path.
+    r = subprocess.run(
+        base + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-y", path],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        r = subprocess.run(
+            base + ["-c:v", "mpeg4", "-q:v", "5", "-pix_fmt", "yuv420p", "-c:a", "aac", "-y", path],
+            capture_output=True,
+            text=True,
+        )
     assert r.returncode == 0, r.stderr[-400:]
     assert os.path.isfile(path)
 
@@ -104,6 +133,10 @@ def test_upload_rejects_non_video(client, tmp_path):
 
 # ---------------------------------------------------------- real trim (needs ffmpeg)
 
+@pytest.mark.skipif(
+    not HAS_LIBX264,
+    reason="local ffmpeg lacks libx264; the deploy Docker image includes it",
+)
 def test_clip_trim_video(client, tmp_path):
     if not HAS_FFMPEG:
         pytest.skip("ffmpeg not installed in this environment")
@@ -167,6 +200,10 @@ def _hdr():
     return {"X-Tickless-Key": key} if key else {}
 
 
+@pytest.mark.skipif(
+    not HAS_LIBX264,
+    reason="local ffmpeg lacks libx264; the deploy Docker image includes it",
+)
 def test_clip_get_native_download(client, tmp_path):
     """GET (query params) must stream the clip so a native <a href> download
     works in the browser. The frontend switched away from fetch->blob->click,

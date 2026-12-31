@@ -45,6 +45,24 @@ lives under [Unreleased].
   no metadata tool reaches, and the framing is file hygiene rather than
   defeating detection.
 
+- **Caption (`/caption`).** English captions from an uploaded video (upload-only;
+  no link mode yet). The backend parks the file in temp, extracts mono 16 kHz
+  audio, and transcribes it with Groq `whisper-large-v3-turbo`; if the transcript
+  is too thin (under 5 words / 3 s / 8% of the runtime), the job stops at
+  `needs_frames` and offers 6 timestamped thumbnails; the user picks 1–3 and
+  Groq `qwen/qwen3.8-27b` describes them, then `openai/gpt-oss-20b` writes the
+  caption in the chosen length/tone with an optional hashtag count (3/5/8/10/15).
+  Jobs are in-memory with a 1 h TTL, sources are deleted on completion, and a
+  backend restart loses jobs by design. Rejects >250 MB / >30 min / non-video
+  inputs, validates frame indices/counts, and refuses a transcript-only run when
+  the transcript is too thin. The frontend adds `/caption`, length/tone/hashtag
+  options, a frame picker, copy/download `.txt`, and the nav/sitemap/legal copy.
+  Verified live with Groq: a clear-speech clip produced a transcript and a
+  5-hashtag caption; a music-only clip correctly required frames and produced a
+  visual caption from 2 selected frames. Added `backend/tests/test_caption.py`
+  (9 tests); the local clip trim tests skip when the dev ffmpeg lacks libx264
+  (the Docker image includes it). The Groq key stays server-side
+  (`backend/.env` / Render env); no key is in the frontend bundle.
 - **Multi-select carousel downloads.** Gallery chips are toggleable — one tap
   ticks the item *and* moves the single-item preview to it, so the single-item
   **Download** keeps behaving exactly as it did. Ticking two or more relabels

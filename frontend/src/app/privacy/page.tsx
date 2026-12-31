@@ -19,6 +19,18 @@ export default function PrivacyPage() {
         used only to fetch the media you requested and is not stored.
       </p>
 
+      <h2 className="mt-6 text-base font-semibold tx">Caption tool uploads</h2>
+      <p>
+        The caption tool is upload-only. When you upload a video, the file is held
+        temporarily on our backend so we can extract its audio and, if you choose, still
+        frames. The audio is sent to Groq, our speech-recognition and AI provider, to
+        transcribe it; selected frames and the transcript are sent to Groq to generate the
+        caption. If you do not choose frames, no images are sent. We do not store finished
+        captions or videos in a database: results are held in memory for up to an hour and
+        then deleted, and uploads are purged from temporary storage within an hour or when
+        the job finishes. We do not use your uploads for advertising.
+      </p>
+
       <h2 className="mt-6 text-base font-semibold tx">Visit analytics</h2>
       <p>
         We measure traffic with cookieless, aggregated analytics. On each page view
@@ -40,8 +52,10 @@ export default function PrivacyPage() {
       <p>
         We do not sell data and do not share it with advertisers or third parties for
         marketing. The only data that leaves our systems is what our infrastructure
-        providers need to operate the service: Vercel (frontend hosting) and Render
-        (backend hosting), each bound by their own privacy terms.
+        providers need to operate the service: Vercel (frontend hosting), Render (backend
+        hosting and temporary file storage), and Groq (speech recognition and the language
+        model used by the caption tool, which receives audio and any selected frames you
+        choose to send). Each provider is bound by its own terms.
       </p>
 
       <h2 className="mt-6 text-base font-semibold tx">Children</h2>
